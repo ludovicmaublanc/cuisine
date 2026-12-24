@@ -31,6 +31,7 @@
     d.minuteurs = d.minuteurs || [];
     d.ville = d.ville || null;
     d.meteo = d.meteo || null;
+    d.duree = d.duree || [0, 5, 0]; // heures, minutes, secondes
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
     return d;
   }
@@ -233,10 +234,8 @@
         garder();
         dessinerMinuteurs();
       }
-      function prolonger() {
-        if (m.pause !== null) { m.pause += MINUTE; }
-        else { m.fin = Math.max(m.fin, Date.now()) + MINUTE; }
-        m.total = Math.max(m.total, reste(m));
+      function repeter() {
+        m.fin = Date.now() + m.total;
         garder();
         dessinerMinuteurs();
       }
@@ -244,9 +243,10 @@
         h('div', { classe: 'minuteur-nom' }, m.nom),
         h('div', { classe: 'minuteur-temps' }, fini ? 'C\'est prêt' : decompte(reste(m))),
         h('div', { classe: 'minuteur-actions' }, [
-          h('button', { type: 'button', clic: prolonger, 'aria-label': 'Ajouter 1 minute' }, '+1 min'),
-          !fini && h('button', { type: 'button', clic: basculer }, m.pause !== null ? 'Reprendre' : 'Pause'),
-          h('button', { type: 'button', classe: 'arret', clic: arreter }, 'Arrêter')
+          h('button', { type: 'button', clic: arreter }, fini ? 'Arrêter' : 'Annuler'),
+          fini
+            ? h('button', { type: 'button', clic: repeter }, 'Répéter')
+            : h('button', { type: 'button', clic: basculer }, m.pause !== null ? 'Reprendre' : 'Pause')
         ]),
         h('div', { classe: 'jauge' }, h('div', { style: 'width:' + part(m) + '%' }))
       ]);
@@ -280,6 +280,85 @@
       carillon();
     }
   }
+
+  /* Choix de la durée avec trois roulettes, comme dans l'appli Horloge de l'iPhone. */
+
+  var RANGEE = 44; // hauteur d'une ligne, la même que dans style.css
+  var UNITES = [['h', 'Heures', 24], ['min', 'Minutes', 60], ['s', 'Secondes', 60]];
+
+  function roulette(rang, change) {
+    var nombre = UNITES[rang][2];
+    var doigt = false;
+    var repos = null;
+    var lignes = [];
+    var piste = h('div', {
+      classe: 'piste', tabindex: 0, role: 'spinbutton', 'aria-label': UNITES[rang][1],
+      'aria-valuemin': 0, 'aria-valuemax': nombre - 1
+    });
+
+    function marquer(v) {
+      lignes.forEach(function (l, i) { l.className = i === v ? 'choisi' : ''; });
+      piste.setAttribute('aria-valuenow', v);
+    }
+    function placer(v) { piste.scrollTop = Math.max(0, Math.min(nombre - 1, v)) * RANGEE; }
+    function lire() {
+      var v = Math.max(0, Math.min(nombre - 1, Math.round(piste.scrollTop / RANGEE)));
+      if (v !== donnees.duree[rang]) {
+        donnees.duree[rang] = v;
+        marquer(v);
+        change();
+      }
+    }
+    // Une fois la roulette immobile, la caler pile sur une ligne.
+    function caler() {
+      clearTimeout(repos);
+      repos = setTimeout(function () {
+        var cible = donnees.duree[rang] * RANGEE;
+        if (!doigt && document.body.contains(piste) && Math.abs(piste.scrollTop - cible) > 1) { piste.scrollTop = cible; }
+      }, 180);
+    }
+
+    for (var i = 0; i < nombre; i++) { lignes.push(h('div', {}, i)); }
+    lignes.forEach(function (l, v) { l.addEventListener('click', function () { placer(v); }); });
+    piste.appendChild(h('div', { classe: 'marge' }));
+    lignes.forEach(function (l) { piste.appendChild(l); });
+    piste.appendChild(h('div', { classe: 'marge' }));
+
+    piste.addEventListener('scroll', function () { lire(); caler(); });
+    piste.addEventListener('touchstart', function () { doigt = true; });
+    ['touchend', 'touchcancel'].forEach(function (nom) {
+      piste.addEventListener(nom, function () { doigt = false; caler(); });
+    });
+    piste.addEventListener('keydown', function (e) {
+      var pas = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+      if (pas) { e.preventDefault(); placer(donnees.duree[rang] + pas); }
+    });
+    marquer(donnees.duree[rang]);
+
+    return {
+      el: h('div', { classe: 'roulette' }, [piste, h('span', { classe: 'unite', 'aria-hidden': 'true' }, UNITES[rang][0])]),
+      placer: function () { placer(donnees.duree[rang]); }
+    };
+  }
+
+  function choixDuree() {
+    function minutes() { return donnees.duree[0] * 60 + donnees.duree[1] + donnees.duree[2] / 60; }
+    function actualiser() { demarrer.disabled = minutes() === 0; }
+    var demarrer = h('button', {
+      type: 'button', classe: 'demarrer',
+      clic: function () { if (minutes() > 0) { lancer(minutes()); } }
+    }, 'Démarrer');
+    var roulettes = [0, 1, 2].map(function (rang) { return roulette(rang, actualiser); });
+    actualiser();
+    // La position ne peut être réglée qu'une fois les roulettes dans la page.
+    placerRoulettes = function () { roulettes.forEach(function (r) { r.placer(); }); };
+    return h('div', { classe: 'choix-duree' }, [
+      h('div', { classe: 'roulettes' }, roulettes.map(function (r) { return r.el; })),
+      demarrer
+    ]);
+  }
+
+  var placerRoulettes = null;
 
   // Repère les durées écrites dans une étape : « 20 min », « 1 h 15 », « 20 à 25 min », « 30 secondes ».
   function dureesDans(texte) {
@@ -449,7 +528,9 @@
         clic: function () { aller(r[0]); }
       }, [r[1], r[0] === 'courses' && aFaire > 0 && h('span', { classe: 'nombre' }, aFaire)]);
     }));
+    placerRoulettes = null;
     remplir($('vue'), VUES[ecran.nom]());
+    if (placerRoulettes) { placerRoulettes(); }
   }
 
   /* ---------- Listes à cocher ---------- */
@@ -502,31 +583,9 @@
 
   /* ---------- Écran : aujourd'hui ---------- */
 
-  var minutesLibres = 25;
-
   function vueJour() {
-    var affichage = h('span', { classe: 'reglage-valeur' }, duree(minutesLibres));
-    function changer(delta) {
-      return function () {
-        minutesLibres = Math.max(1, Math.min(600, minutesLibres + delta));
-        affichage.textContent = duree(minutesLibres);
-      };
-    }
     return [
-      h('section', { classe: 'bloc-minuteurs' }, [
-        h('h2', {}, 'Lancer un minuteur'),
-        h('div', { classe: 'durees' }, [3, 5, 8, 10, 15, 20, 30, 45, 60, 90].map(function (m) {
-          return h('button', { type: 'button', clic: function () { lancer(m); } }, duree(m));
-        })),
-        h('div', { classe: 'reglage' }, [
-          h('button', { type: 'button', clic: changer(-5), 'aria-label': 'Moins 5 minutes' }, '−5'),
-          h('button', { type: 'button', clic: changer(-1), 'aria-label': 'Moins 1 minute' }, '−1'),
-          affichage,
-          h('button', { type: 'button', clic: changer(1), 'aria-label': 'Plus 1 minute' }, '+1'),
-          h('button', { type: 'button', clic: changer(5), 'aria-label': 'Plus 5 minutes' }, '+5'),
-          h('button', { type: 'button', classe: 'plein', clic: function () { lancer(minutesLibres); } }, 'Lancer')
-        ])
-      ]),
+      h('section', { classe: 'bloc-minuteurs' }, [h('h2', {}, 'Minuteur'), choixDuree()]),
       h('div', { classe: 'deux' }, [
         h('section', {}, [h('h2', {}, 'À faire à la maison'),
           champAjout('Une chose à faire', function (t) {
@@ -851,6 +910,13 @@
   });
 
   if ('serviceWorker' in navigator) {
+    // Après une mise à jour, recharger tout de suite, sauf si cela couperait un minuteur ou une saisie.
+    var dejaInstallee = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      var a = document.activeElement;
+      var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+      if (dejaInstallee && !donnees.minuteurs.length && !saisie && ecran.nom !== 'edition') { location.reload(); }
+    });
     navigator.serviceWorker.register('sw.js').catch(function () { /* l'appli marche aussi sans */ });
   }
 })();

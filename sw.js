@@ -1,5 +1,5 @@
 /* Garde l'appli utilisable sans Internet. Changer VERSION à chaque mise à jour. */
-var VERSION = 'cuisine-1';
+var VERSION = 'cuisine-2';
 var FICHIERS = [
   './', 'index.html', 'style.css', 'recettes.js', 'app.js', 'manifest.json',
   'fonts/barlow-latin-400-normal.woff2',
