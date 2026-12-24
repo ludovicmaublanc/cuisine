@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 7; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 8; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -689,8 +689,39 @@
     return donnees.recettes.filter(function (r) { return r.id === id; })[0];
   }
 
+  var recherche = '';
+
+  function compter(n, mot) { return n + ' ' + mot + (n > 1 ? 's' : ''); }
+
+  // Minuscules et sans accents, pour retrouver « crêpes » en tapant « crepes ».
+  function simplifier(t) {
+    return t.toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
   function vueRecettes() {
     var triees = donnees.recettes.slice().sort(function (a, b) { return a.titre.localeCompare(b.titre, 'fr'); });
+    var zone = h('div', {});
+    var champ = h('input', {
+      type: 'search', classe: 'chercher', valeur: recherche, autocomplete: 'off', autocorrect: 'off',
+      placeholder: 'Chercher un plat ou un ingrédient', 'aria-label': 'Chercher un plat ou un ingrédient'
+    });
+    champ.addEventListener('input', function () { recherche = champ.value; lister(); });
+    function lister() {
+      var mots = triees.length > 8 ? simplifier(recherche).split(/\s+/).filter(Boolean) : [];
+      var visibles = triees.filter(function (r) {
+        var texte = simplifier(r.titre + ' ' + r.ingredients.join(' '));
+        return mots.every(function (m) { return texte.indexOf(m) >= 0; });
+      });
+      remplir(zone, [visibles.length ? h('ul', { classe: 'recettes' }, visibles.map(function (r) {
+        return h('li', {}, h('button', { type: 'button', clic: function () { ouvrirRecette(r); } }, [
+          h('span', { classe: 'recette-titre' }, r.titre),
+          h('span', { classe: 'doux' }, compter(r.ingredients.length, 'ingrédient') + ', ' + compter(r.etapes.length, 'étape'))
+        ]));
+      })) : h('p', { classe: 'vide' }, triees.length
+        ? 'Aucune recette ne correspond à cette recherche.'
+        : 'Aucune recette. Appuie sur « Nouvelle recette » pour écrire la première.')]);
+    }
+    lister();
     return [h('section', {}, [
       h('div', { classe: 'entete' }, [
         h('h2', {}, 'Recettes'),
@@ -699,12 +730,8 @@
           h('button', { type: 'button', classe: 'plein', clic: function () { aller('edition'); } }, 'Nouvelle recette')
         ])
       ]),
-      triees.length ? h('ul', { classe: 'recettes' }, triees.map(function (r) {
-        return h('li', {}, h('button', { type: 'button', clic: function () { ouvrirRecette(r); } }, [
-          h('span', { classe: 'recette-titre' }, r.titre),
-          h('span', { classe: 'doux' }, r.ingredients.length + ' ingrédients, ' + r.etapes.length + ' étapes')
-        ]));
-      })) : h('p', { classe: 'vide' }, 'Aucune recette. Appuie sur « Nouvelle recette » pour écrire la première.')
+      triees.length > 8 && champ,
+      zone
     ])];
   }
 
@@ -716,15 +743,20 @@
     aller('recette', r.id);
   }
 
+  // Adapte les quantités : la première, la fin d'un intervalle (« 200 à 250 g ») et les variantes (« ou 20 g »).
   function ajuster(ligne, facteur) {
-    var r = /^(\d+)\/(\d+)(?=\s)|^\d+(?:[.,]\d+)?/.exec(ligne);
-    if (!r || facteur === 1) { return ligne; }
-    var n = (r[2] ? r[1] / r[2] : parseFloat(r[0].replace(',', '.'))) * facteur;
+    if (facteur === 1) { return ligne; }
+    return ligne.replace(/(^| à (?=\d+(?:[.,]\d+)?(?!\s*%|[.,]?\d))|\b(?:ou|et) (?=\d+(?:[.,]\d+)? ?(?:kg|g|ml|cl|dl|l|c\.)(?![a-zà-ÿ])))(\d+(?:[.,]\d+)?)(?:\/(\d+)(?=\s))?/gi, function (tout, avant, nombre, diviseur, place) {
+      return avant + quantite(parseFloat(nombre.replace(',', '.')) / (diviseur || 1) * facteur, ligne.slice(place + tout.length));
+    });
+  }
+
+  function quantite(n, suite) {
     // Ce qui se compte (œufs, citrons) s'arrondit à la moitié, ce qui se mesure est plus précis.
-    var mesure = /^\s*(kg|g|mg|l|cl|ml|dl|c\.|cuill)(?![a-zà-ÿ])/i.test(ligne.slice(r[0].length));
+    var mesure = /^(?:\s*à\s*\d+(?:[.,]\d+)?)?\s*(kg|g|mg|l|cl|ml|dl|c\.|cuill|tasse|verre)(?![a-rt-zà-ÿ])/i.test(suite);
     var pas = n >= 100 ? 5 : n >= 10 ? 1 : mesure ? 0.25 : 0.5;
     n = Math.round(n / pas) * pas || pas;
-    return String(n).replace('.', ',') + ligne.slice(r[0].length);
+    return String(n).replace('.', ',');
   }
 
   function vueRecette() {
