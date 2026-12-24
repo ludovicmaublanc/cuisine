@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 11; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 12; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1243,7 +1243,9 @@
       h('h2', {}, 'Mise à jour'),
       h('p', {}, 'Version ' + VERSION),
       h('p', { classe: 'aide' }, 'Les mises à jour arrivent toutes seules quand l\'iPad est connecté au Wi-Fi.'),
-      h('button', { type: 'button', classe: 'plein', clic: function () { chercherMiseAJour(true); } }, 'Chercher une mise à jour')
+      h('button', { type: 'button', classe: 'plein', clic: function () { chercherMiseAJour(true); } }, 'Chercher une mise à jour'),
+      // Provisoire, à retirer avec essai-video.html quand la lecture sur l'iPad sera tranchée.
+      h('p', {}, h('button', { type: 'button', classe: 'discret', clic: function () { location.href = 'essai-video.html'; } }, 'Essai vidéo'))
     ]);
   }
 

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Essai vidéo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<!-- Page provisoire : trouve pourquoi le lecteur d'Instagram ne démarre pas sur l'iPad. -->
+<style>
+body { margin: 0; padding: 20px; font: 18px/1.4 "Avenir Next", sans-serif; background: #e6edef; color: #14233f; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 20px; margin: 0 0 8px; }
+p { margin: 0 0 16px; }
+button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 18px; border: 0; border-radius: 8px; background: #17469e; color: #fff; -webkit-appearance: none; }
+.essais { display: flex; margin: 0 -8px 20px; }
+.essais > div { flex: none; width: 312px; margin: 0 8px; }
+.cadre { position: relative; width: 312px; height: 430px; overflow: hidden; background: #000; border-radius: 8px; }
+.cadre iframe { display: block; width: 312px; height: 600px; border: 0; background: #fff; }
+.cadre video { display: block; width: 312px; height: 390px; }
+.cache { position: absolute; top: 0; left: 0; right: 0; height: 54px; }
+@media (max-width: 1000px) { .essais { flex-wrap: wrap; } .essais > div { margin-bottom: 20px; } }
+</style>
+</head>
+<body>
+<h1>Essai vidéo</h1>
+<p>Appuie au milieu de chaque image, attends quelques secondes, et note les numéros qui se lancent.</p>
+<div class="essais">
+  <div><h2>1</h2><div class="cadre"><video id="v" playsinline webkit-playsinline preload="metadata" controls></video></div></div>
+  <div><h2>2</h2><div class="cadre"><iframe title="Essai 2" src="https://www.instagram.com/p/DWGpE0FDSOn/embed/" sandbox="allow-scripts allow-same-origin" scrolling="no"></iframe><div class="cache"></div></div></div>
+  <div><h2>3</h2><div class="cadre"><iframe title="Essai 3" src="https://www.instagram.com/p/DWGpE0FDSOn/embed/" allowfullscreen scrolling="no"></iframe><div class="cache"></div></div></div>
+</div>
+<button type="button" id="retour">Revenir à l'appli</button>
+<script>
+// En mémoire, car Safari refuse une vidéo servie en entier par le service worker.
+fetch('essai-video.mp4').then(function (r) { return r.blob(); }).then(function (b) {
+  document.getElementById('v').src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' }));
+});
+document.getElementById('retour').addEventListener('click', function () { location.replace('./'); });
+</script>
+</body>
+</html>
