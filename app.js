@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 9; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 10; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -783,6 +783,40 @@
     return String(n).replace('.', ',');
   }
 
+  // Pas de lien direct : sur iOS 12, au retour d'un site ouvert depuis l'icône, l'appli peut rester sur un écran vide.
+  function publication(r) {
+    var ouverte = !!enCours.publication;
+    return h('div', { classe: 'source' }, [
+      h('button', {
+        type: 'button', classe: 'discret', 'aria-expanded': ouverte ? 'true' : 'false',
+        clic: function () { enCours.publication = !ouverte; afficher(); }
+      }, ouverte ? 'Masquer la publication' : 'Voir la publication' + (r.auteur ? ' de ' + r.auteur : ' d\'origine')),
+      ouverte && h('div', { classe: 'publication' }, [
+        dessinerCode(r.source),
+        h('div', {}, [
+          h('p', {}, 'Vise ce code avec l\'appareil photo de ton téléphone pour ouvrir la publication.'),
+          h('p', { classe: 'doux' }, r.source.replace(/^https:\/\/(www\.)?/, ''))
+        ])
+      ])
+    ]);
+  }
+
+  function dessinerCode(texte) {
+    if (typeof qrcode === 'undefined') { return null; }
+    var code = qrcode(0, 'M');
+    code.addData(texte);
+    code.make();
+    var n = code.getModuleCount();
+    var trace = '';
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) { if (code.isDark(y, x)) { trace += 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z'; } }
+    }
+    var s = dessin([[trace, 'module']], 210, 'code-qr');
+    s.setAttribute('viewBox', '0 0 ' + (n + 8) + ' ' + (n + 8));
+    s.setAttribute('shape-rendering', 'crispEdges');
+    return s;
+  }
+
   function vueRecette() {
     var r = trouverRecette(ecran.id);
     if (!r) { return vueRecettes(); }
@@ -796,8 +830,7 @@
         h('button', { type: 'button', classe: 'discret', clic: function () { aller('edition', r.id); } }, 'Modifier')
       ]),
       h('h1', {}, r.titre),
-      r.source && /^https:\/\//.test(r.source) && h('p', { classe: 'source' },
-        h('a', { href: r.source, target: '_blank', rel: 'noopener' }, 'Voir la publication' + (r.auteur ? ' de ' + r.auteur : ' d\'origine'))),
+      r.source && /^https:\/\//.test(r.source) && publication(r),
       h('div', { classe: 'deux recette' }, [
         h('div', { classe: 'ingredients' }, [
           h('div', { classe: 'portions' }, [
@@ -1179,7 +1212,7 @@
       var essai = 'cuisine-essai-' + r[1];
       if (!demandee && Date.now() - (+sessionStorage.getItem(essai) || 0) < 10 * MINUTE) { return; }
       sessionStorage.setItem(essai, Date.now());
-      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'app.js'].map(function (f) {
+      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'app.js'].map(function (f) {
         return fetch(f, { cache: 'reload' });
       })).then(function () { location.reload(); });
     }).catch(function () {

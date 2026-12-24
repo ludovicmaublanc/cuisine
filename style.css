@@ -210,7 +210,11 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .entete-actions { display: flex; }
 .entete-actions .discret { margin-right: 12px; }
 .source { margin-bottom: 14px; }
-.source a { color: inherit; }
+.publication { display: flex; align-items: center; padding: 14px; margin-top: 8px; background: var(--surface); border-radius: 10px; }
+.publication p { margin: 0 0 8px 20px; }
+.publication .doux { font-size: 17px; word-break: break-all; }
+.code-qr { flex: none; background: #fff; }
+.module { fill: #000; }
 .edition > p { max-width: 34em; margin-bottom: 14px; }
 .champs { display: flex; margin: 0 -8px 14px; }
 .champ { flex: 1 1 0; margin: 0 8px; min-width: 0; }
