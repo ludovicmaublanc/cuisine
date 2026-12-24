@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 15; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 16; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -41,6 +41,7 @@
     d.meteo = d.meteo || null;
     d.duree = d.duree || [0, 5, 0]; // heures, minutes, secondes
     d.couleur = d.couleur || 'bleu';
+    d.videos = d.videos || {}; // id de recette : 1 ; les fichiers sont dans IndexedDB
     d.partage = d.partage || { code: '', lu: '', recues: {} };
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
     return d;
@@ -784,13 +785,19 @@
   }
 
   // Pas de lien direct : sur iOS 12, au retour d'un site ouvert depuis l'icône, l'appli peut rester sur un écran vide.
-  function publication(r) {
-    var ouverte = !!enCours.publication;
+  function liens(r) {
+    var publiee = /^https:\/\//.test(r.source || '');
+    var ouverte = publiee && !!enCours.publication;
     return h('div', { classe: 'source' }, [
-      h('button', {
+      donnees.videos[r.id] && videoOuverte !== r.id &&
+        h('button', { type: 'button', classe: 'plein', clic: function () { ouvrirVideo(r); } }, 'Voir la vidéo'),
+      publiee && h('button', {
         type: 'button', classe: 'discret', 'aria-expanded': ouverte ? 'true' : 'false',
         clic: function () { enCours.publication = !ouverte; afficher(); }
       }, ouverte ? 'Masquer la publication' : 'Voir la publication' + (r.auteur ? ' de ' + r.auteur : ' d\'origine')),
+      !donnees.videos[r.id] && h('button', {
+        type: 'button', classe: 'discret', disabled: ajoutVideo ? 'disabled' : null, clic: function () { choisirVideo(r); }
+      }, ajoutVideo === r.id ? 'Ajout de la vidéo…' : 'Ajouter une vidéo'),
       ouverte && h('div', { classe: 'publication' }, [
         dessinerCode(r.source),
         h('div', {}, [
@@ -848,7 +855,7 @@
         h('button', { type: 'button', classe: 'discret', clic: function () { aller('edition', r.id); } }, 'Modifier')
       ]),
       h('h1', {}, r.titre),
-      r.source && /^https:\/\//.test(r.source) && publication(r),
+      liens(r),
       h('div', { classe: 'deux recette' }, [
         h('div', { classe: 'ingredients' }, [
           h('div', { classe: 'portions' }, [
@@ -948,6 +955,120 @@
         }, 'Supprimer la recette')
       ])
     ])];
+  }
+
+  /* ---------- Vidéos ajoutées aux recettes ----------
+     Choisies dans les photos de l'iPad, elles ne le quittent jamais. */
+
+  var VIDEO_MAX = 100; // Mo ; au-delà, l'iPad (1 Go de mémoire) risque de fermer l'appli
+  var videoOuverte = null; // id de la recette dont la vidéo est affichée
+  var ajoutVideo = null; // id de la recette dont la vidéo s'enregistre
+  var adresseVideo = '';
+
+  // Lance une opération sur les fichiers vidéo et donne son résultat une fois la mémoire écrite.
+  function surVideos(mode, operation) {
+    return new Promise(function (ok, echec) {
+      var base = indexedDB.open('cuisine-videos', 1);
+      base.onupgradeneeded = function () { base.result.createObjectStore('videos'); };
+      base.onerror = function () { echec(base.error); };
+      base.onsuccess = function () {
+        var t = base.result.transaction('videos', mode);
+        var demande = operation(t.objectStore('videos'));
+        t.oncomplete = function () { base.result.close(); ok(demande.result); };
+        t.onabort = t.onerror = function () { base.result.close(); echec(t.error); };
+      };
+    });
+  }
+
+  function oublierFichier(id) {
+    return surVideos('readwrite', function (v) { return v['delete'](id); }).catch(function () { /* sera sans effet visible */ });
+  }
+
+  function choisirVideo(r) {
+    var champ = $('choix-video');
+    if (champ) { champ.parentNode.removeChild(champ); }
+    champ = h('input', { type: 'file', id: 'choix-video', accept: 'video/*', classe: 'hors-ecran', 'aria-hidden': 'true', tabindex: '-1' });
+    champ.addEventListener('change', function () { if (champ.files[0]) { ajouterVideo(r, champ.files[0]); } });
+    document.body.appendChild(champ);
+    champ.click();
+  }
+
+  function ajouterVideo(r, fichier) {
+    if (fichier.size > VIDEO_MAX * 1048576) { dire('Cette vidéo est trop lourde : ' + VIDEO_MAX + ' Mo au maximum.'); return; }
+    ajoutVideo = r.id;
+    afficher();
+    new Promise(function (ok, echec) {
+      // Safari 12 perd parfois les fichiers gardés tels quels : on enregistre leur contenu.
+      var lecteur = new FileReader();
+      lecteur.onload = function () { ok(lecteur.result); };
+      lecteur.onerror = function () { echec(lecteur.error); };
+      lecteur.readAsArrayBuffer(fichier);
+    }).then(function (contenu) {
+      return surVideos('readwrite', function (v) { return v.put({ type: fichier.type || 'video/mp4', contenu: contenu }, r.id); });
+    }).then(function () {
+      ajoutVideo = null;
+      donnees.videos[r.id] = 1;
+      garder();
+      afficher();
+      dire('Vidéo ajoutée à « ' + r.titre + ' »');
+    }).catch(function () {
+      ajoutVideo = null;
+      afficher();
+      dire('Vidéo non enregistrée. L\'iPad manque peut-être de place.');
+    });
+  }
+
+  function fermerVideo() {
+    videoOuverte = null;
+    $('plaque').className = '';
+    vider($('video'));
+    if (adresseVideo) { URL.revokeObjectURL(adresseVideo); adresseVideo = ''; }
+    afficher();
+  }
+
+  function ouvrirVideo(r) {
+    surVideos('readonly', function (v) { return v.get(r.id); }).then(function (f) {
+      if (!f) {
+        delete donnees.videos[r.id];
+        garder();
+        afficher();
+        dire('Cette vidéo n\'est plus sur l\'iPad. Tu peux l\'ajouter à nouveau.');
+        return;
+      }
+      if (videoOuverte) { fermerVideo(); }
+      videoOuverte = r.id;
+      adresseVideo = URL.createObjectURL(new Blob([f.contenu], { type: f.type }));
+      var lecteur = h('video', { controls: '', playsinline: '', src: adresseVideo, 'aria-label': 'Vidéo de ' + r.titre });
+      lecteur.addEventListener('error', function () { dire('L\'iPad ne sait pas lire ce format de vidéo.'); });
+      $('plaque').className = 'avec-video';
+      remplir($('video'), [
+        lecteur,
+        h('div', { classe: 'video-actions' }, [
+          h('button', { type: 'button', clic: fermerVideo }, 'Fermer la vidéo'),
+          h('button', { type: 'button', clic: function () { retirerVideo(r); } }, 'Retirer')
+        ])
+      ]);
+      afficher();
+    }).catch(function () { dire('Vidéo illisible pour le moment. Réessaie.'); });
+  }
+
+  function retirerVideo(r) {
+    delete donnees.videos[r.id];
+    garder();
+    fermerVideo();
+    dire('Vidéo retirée de « ' + r.titre + ' »', function () { donnees.videos[r.id] = 1; garder(); afficher(); });
+    // Le fichier est effacé une fois passé le temps d'annuler.
+    setTimeout(function () { if (!donnees.videos[r.id]) { oublierFichier(r.id); } }, 9000);
+  }
+
+  // Efface les vidéos des recettes supprimées depuis le dernier démarrage.
+  function rangerVideos() {
+    Object.keys(donnees.videos).forEach(function (id) {
+      if (trouverRecette(id)) { return; }
+      oublierFichier(id);
+      delete donnees.videos[id];
+      garder();
+    });
   }
 
   /* ---------- Coller une recette : tri du texte d'une publication ---------- */
@@ -1198,7 +1319,7 @@
   // Ne jamais interrompre quelqu'un : ni minuteur, ni saisie, ni recette ouverte, ni geste récent.
   function occupe() {
     var a = document.activeElement;
-    return donnees.minuteurs.length > 0 || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
+    return donnees.minuteurs.length > 0 || videoOuverte || ajoutVideo || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
       (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || Date.now() - dernierToucher < 20000;
   }
 
@@ -1256,6 +1377,7 @@
   battre();
   chercherMeteo();
   annoncerVersion();
+  rangerVideos();
   recevoirEnSilence();
   chercherMiseAJour();
   setInterval(battre, 250);
