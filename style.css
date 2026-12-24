@@ -242,17 +242,6 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #message span { padding: 9px 10px 9px 0; }
 #message button { color: var(--citron); font-weight: 600; }
 
-/* Vidéo dans la plaque : l'heure rétrécit, les minuteurs restent visibles */
-#video { display: none; }
-.avec-video #video { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
-#plaque.avec-video { padding: 18px; }
-.avec-video #heure { font-size: 64px; }
-.avec-video #date, .avec-video #meteo { display: none; }
-.avec-video #minuteurs { flex: 0 1 auto; max-height: 34%; margin: 8px 0; }
-.lecteur { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #fff; border-radius: 8px; }
-.lecteur iframe { display: block; width: 100%; height: 100%; border: 0; }
-#video button { flex: none; margin-top: 10px; text-align: center; font-weight: 600; border: 2px solid currentColor; }
-
 /* iPad à la verticale */
 @media (max-width: 900px) {
   #message { left: 50%; max-width: 90%; }
@@ -261,9 +250,6 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   #heure { font-size: 130px; }
   #minuteurs { grid-column: 1 / 3; grid-row: 2; display: flex; overflow-x: auto; margin: 0; }
   .minuteur { flex: 0 0 300px; margin: 14px 10px 0 0; }
-  .avec-video .plaque-heure, .avec-video #video { grid-column: 1 / 3; }
-  .avec-video #minuteurs { max-height: none; }
-  .lecteur { flex: none; height: 400px; }
 }
 @media (max-width: 600px) {
   body { font-size: 18px; }
