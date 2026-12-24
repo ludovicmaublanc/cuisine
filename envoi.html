@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Envoyer une vidéo à Cuisine</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" type="image/png" href="icones/icone-180.png">
+<style>
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 32px 22px; background: #e6edef; color: #14233f; font: 400 19px/1.45 Barlow, sans-serif; }
+main { max-width: 440px; margin: 0 auto; }
+h1 { font: 600 38px/1.1 "Barlow Condensed", sans-serif; margin: 0 0 12px; overflow-wrap: break-word; }
+p { margin: 0 0 20px; }
+label { display: block; position: relative; overflow: hidden; background: #17469e; color: #fff; font-weight: 600; text-align: center; padding: 16px 20px; border-radius: 10px; }
+label input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; font-size: 60px; }
+label:focus-within { outline: 3px solid #ffcf33; outline-offset: 2px; }
+.jauge { height: 12px; border-radius: 6px; background: #c3d0d5; overflow: hidden; margin-bottom: 20px; }
+.jauge div { height: 100%; width: 0; background: #17469e; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="titre">Envoyer une vidéo</h1>
+  <p id="etat" role="status"></p>
+  <div class="jauge" id="jauge" hidden><div id="part"></div></div>
+  <label id="choix" hidden><span id="action">Choisir la vidéo</span><input type="file" id="fichier" accept="video/*"></label>
+</main>
+<script>
+(function () {
+  'use strict';
+  var SERVEUR = 'https://hzslfebbwgzoeqiecvdw.supabase.co/functions/v1/videos';
+  var MAX = 50 * 1048576 - 200; // limite du stockage, moins l'enveloppe du chiffrement
+  var lien = /^#([\w-]{22})\.([0-9a-f]{32})\.(.*)$/.exec(location.hash);
+  var ERREURS = {
+    expire: 'Ce code n\'est plus valable. Affiche-en un nouveau sur l\'iPad et vise-le.',
+    deja: 'Une vidéo a déjà été envoyée avec ce code. Elle arrive dès que Cuisine est ouverte sur l\'iPad.',
+    lourde: 'Cette vidéo est trop lourde : 50 Mo au maximum. Choisis-en une autre.'
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function dire(texte) { $('etat').textContent = texte; }
+
+  function lire(fichier) {
+    return new Promise(function (ok, echec) {
+      var l = new FileReader();
+      l.onload = function () { ok(l.result); };
+      l.onerror = function () { echec(l.error); };
+      l.readAsArrayBuffer(fichier);
+    });
+  }
+
+  // Même format que ouvrirEnvoi dans app.js : initialisation, puis [longueur du type, type, vidéo] chiffrés.
+  function chiffrer(contenu, type) {
+    var clair = new Uint8Array(1 + type.length + contenu.byteLength);
+    clair[0] = type.length;
+    for (var i = 0; i < type.length; i++) { clair[i + 1] = type.charCodeAt(i); }
+    clair.set(new Uint8Array(contenu), 1 + type.length);
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    var secret = new Uint8Array(lien[2].match(/../g).map(function (o) { return parseInt(o, 16); }));
+    return crypto.subtle.importKey('raw', secret, { name: 'AES-GCM' }, false, ['encrypt']).then(function (k) {
+      return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, clair);
+    }).then(function (chiffre) { return new Blob([iv, chiffre], { type: 'application/octet-stream' }); });
+  }
+
+  function demanderAdresse() {
+    return fetch(SERVEUR, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'deposer', place: lien[1] })
+    }).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r.adresse) { throw new Error(r.erreur); }
+      return r.adresse;
+    });
+  }
+
+  function deposer(adresse, paquet) {
+    return new Promise(function (ok, echec) {
+      var x = new XMLHttpRequest();
+      x.open('PUT', adresse);
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.upload.onprogress = function (e) {
+        var n = Math.round(e.loaded / e.total * 100);
+        $('part').style.width = n + '%';
+        dire('Envoi en cours : ' + n + ' %. Garde cette page ouverte.');
+      };
+      x.onload = function () { if (x.status === 200) { ok(); } else { echec(new Error('dépôt ' + x.status)); } };
+      x.onerror = function () { echec(new Error('réseau')); };
+      x.send(paquet);
+    });
+  }
+
+  function envoyer(fichier) {
+    if (fichier.size > MAX) { dire(ERREURS.lourde); return; }
+    $('choix').hidden = true;
+    $('jauge').hidden = false;
+    dire('Préparation de la vidéo…');
+    var type = /^video\/[\w.+-]{1,60}$/.test(fichier.type) ? fichier.type : 'video/mp4';
+    lire(fichier).then(function (contenu) { return chiffrer(contenu, type); }).then(function (paquet) {
+      return demanderAdresse().then(function (adresse) { return deposer(adresse, paquet); });
+    }).then(function () {
+      $('jauge').hidden = true;
+      dire('Vidéo envoyée. Elle s\'ajoute à la recette dès que Cuisine est ouverte sur l\'iPad. Tu peux fermer cette page.');
+    }).catch(function (e) {
+      $('jauge').hidden = true;
+      $('part').style.width = '0';
+      if (ERREURS[e.message]) { dire(ERREURS[e.message]); return; }
+      dire('L\'envoi n\'a pas abouti. Vérifie ta connexion, puis réessaie.');
+      $('action').textContent = 'Choisir la vidéo à nouveau';
+      $('choix').hidden = false;
+    });
+  }
+
+  if (!lien) {
+    dire('Ouvre cette page en visant le code affiché par Cuisine : ouvre une recette sur l\'iPad, puis appuie sur « Ajouter une vidéo ».');
+    return;
+  }
+  try { $('titre').textContent = decodeURIComponent(lien[3]) || 'Envoyer une vidéo'; } catch (e) { /* titre coupé : garder celui par défaut */ }
+  dire('Choisis la vidéo à ajouter à cette recette. Elle doit déjà être dans tes photos.');
+  $('choix').hidden = false;
+  $('fichier').addEventListener('change', function () {
+    var f = $('fichier').files[0];
+    $('fichier').value = '';
+    if (f) { envoyer(f); }
+  });
+})();
+</script>
+</body>
+</html>

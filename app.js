@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 16; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 17; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -42,6 +42,7 @@
     d.duree = d.duree || [0, 5, 0]; // heures, minutes, secondes
     d.couleur = d.couleur || 'bleu';
     d.videos = d.videos || {}; // id de recette : 1 ; les fichiers sont dans IndexedDB
+    d.envois = d.envois || {}; // vidéos attendues du téléphone : { place: { recette, cle, le } }
     d.partage = d.partage || { code: '', lu: '', recues: {} };
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
     return d;
@@ -796,8 +797,14 @@
         clic: function () { enCours.publication = !ouverte; afficher(); }
       }, ouverte ? 'Masquer la publication' : 'Voir la publication' + (r.auteur ? ' de ' + r.auteur : ' d\'origine')),
       !donnees.videos[r.id] && h('button', {
-        type: 'button', classe: 'discret', disabled: ajoutVideo ? 'disabled' : null, clic: function () { choisirVideo(r); }
+        type: 'button', classe: 'discret', disabled: ajoutVideo ? 'disabled' : null, clic: function () {
+          if (!donnees.partage.code) { choisirVideo(r); return; }
+          enCours.ajout = !enCours.ajout;
+          afficher();
+          if (enCours.ajout) { preparerEnvoi(r); }
+        }
       }, ajoutVideo === r.id ? 'Ajout de la vidéo…' : 'Ajouter une vidéo'),
+      !donnees.videos[r.id] && enCours.ajout && panneauEnvoi(r),
       ouverte && h('div', { classe: 'publication' }, [
         dessinerCode(r.source),
         h('div', {}, [
@@ -993,6 +1000,14 @@
     champ.click();
   }
 
+  function garderVideo(r, type, contenu) {
+    return surVideos('readwrite', function (v) { return v.put({ type: type || 'video/mp4', contenu: contenu }, r.id); }).then(function () {
+      donnees.videos[r.id] = 1;
+      garder();
+      dire('Vidéo ajoutée à « ' + r.titre + ' »');
+    });
+  }
+
   function ajouterVideo(r, fichier) {
     if (fichier.size > VIDEO_MAX * 1048576) { dire('Cette vidéo est trop lourde : ' + VIDEO_MAX + ' Mo au maximum.'); return; }
     ajoutVideo = r.id;
@@ -1004,13 +1019,10 @@
       lecteur.onerror = function () { echec(lecteur.error); };
       lecteur.readAsArrayBuffer(fichier);
     }).then(function (contenu) {
-      return surVideos('readwrite', function (v) { return v.put({ type: fichier.type || 'video/mp4', contenu: contenu }, r.id); });
+      return garderVideo(r, fichier.type, contenu);
     }).then(function () {
       ajoutVideo = null;
-      donnees.videos[r.id] = 1;
-      garder();
       afficher();
-      dire('Vidéo ajoutée à « ' + r.titre + ' »');
     }).catch(function () {
       ajoutVideo = null;
       afficher();
@@ -1069,6 +1081,137 @@
       delete donnees.videos[id];
       garder();
     });
+  }
+
+  /* ---------- Vidéos envoyées par le téléphone ----------
+     Le QR code ouvre envoi.html avec une place à usage unique et une clé de chiffrement.
+     La vidéo passe chiffrée par le stockage (serveur/videos.ts), puis en est effacée. */
+
+  var SERVEUR = 'https://hzslfebbwgzoeqiecvdw.supabase.co/functions/v1/videos';
+  var HEURE = 60 * MINUTE;
+  var reception = false; // une vidéo est en train d'arriver
+  var preparation = ''; // id de la recette dont le QR code se prépare
+  var echecEnvoi = false;
+  var dernierEtat = 0;
+  var verification = false;
+
+  function appeler(demande) {
+    return fetch(SERVEUR, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(demande) }).then(function (r) {
+      if (!r.ok) { throw new Error('réponse ' + r.status); }
+      return r.json();
+    });
+  }
+
+  function hexa(tampon) {
+    return Array.prototype.map.call(new Uint8Array(tampon), function (o) { return ('0' + o.toString(16)).slice(-2); }).join('');
+  }
+
+  // Clé d'accès tirée du code de réception, qui lui-même ne quitte pas l'iPad.
+  function cleAcces() {
+    var c = window.crypto.subtle;
+    var texte = new TextEncoder();
+    return c.importKey('raw', texte.encode(donnees.partage.code), { name: 'PBKDF2' }, false, ['deriveBits']).then(function (base) {
+      return c.deriveBits({ name: 'PBKDF2', salt: texte.encode('cuisine-videos-acces'), iterations: 100000, hash: 'SHA-256' }, base, 256);
+    }).then(hexa);
+  }
+
+  function envoiPour(r) {
+    return Object.keys(donnees.envois).filter(function (p) {
+      var e = donnees.envois[p];
+      return e.recette === r.id && Date.now() - e.le < 20 * HEURE;
+    })[0];
+  }
+
+  function preparerEnvoi(r) {
+    if (envoiPour(r) || preparation) { return; }
+    preparation = r.id;
+    echecEnvoi = false;
+    afficher();
+    cleAcces().then(function (acces) { return appeler({ action: 'ouvrir', acces: acces }); }).then(function (rep) {
+      donnees.envois[rep.place] = { recette: r.id, cle: hexa(window.crypto.getRandomValues(new Uint8Array(16))), le: Date.now() };
+      garder();
+    }).catch(function () { echecEnvoi = true; }).then(function () {
+      preparation = '';
+      afficherSiLibre();
+    });
+  }
+
+  function panneauEnvoi(r) {
+    var place = envoiPour(r);
+    var page = location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') + 'envoi.html#';
+    return h('div', { classe: 'publication' }, [
+      place && dessinerCode(page + place + '.' + donnees.envois[place].cle + '.' + encodeURIComponent(r.titre.slice(0, 40))),
+      h('div', {}, [
+        place
+          ? h('p', {}, 'Télécharge la vidéo dans Instagram sur ton téléphone, puis vise ce code pour l\'envoyer ici.')
+          : h('p', {}, echecEnvoi ? 'Envoi depuis le téléphone indisponible. Vérifie la connexion Wi-Fi, puis réessaie.' : 'Préparation du code…'),
+        place && h('p', { classe: 'doux', role: 'status' }, reception ? 'Réception de la vidéo…' : 'En attente de la vidéo. Laisse l\'appli ouverte.'),
+        echecEnvoi && !place && h('button', { type: 'button', classe: 'discret', clic: function () { preparerEnvoi(r); } }, 'Réessayer'),
+        h('button', { type: 'button', classe: 'discret', clic: function () { choisirVideo(r); } }, 'Choisir une vidéo de l\'iPad')
+      ])
+    ]);
+  }
+
+  // Fichier envoyé : 12 octets d'initialisation, puis le contenu chiffré [longueur du type, type, vidéo].
+  function ouvrirEnvoi(tampon, cle) {
+    var c = window.crypto.subtle;
+    var secret = new Uint8Array(cle.match(/../g).map(function (o) { return parseInt(o, 16); }));
+    return c.importKey('raw', secret, { name: 'AES-GCM' }, false, ['decrypt']).then(function (k) {
+      return c.decrypt({ name: 'AES-GCM', iv: new Uint8Array(tampon, 0, 12) }, k, new Uint8Array(tampon, 12));
+    }).then(function (clair) {
+      var n = new Uint8Array(clair)[0];
+      return { type: String.fromCharCode.apply(null, new Uint8Array(clair, 1, n)), contenu: clair.slice(1 + n) };
+    });
+  }
+
+  function oublierEnvoi(place) {
+    delete donnees.envois[place];
+    garder();
+    // Sans réponse, le serveur efface de toute façon l'envoi au bout d'un jour.
+    appeler({ action: 'fini', place: place }).catch(function () {});
+  }
+
+  function recevoirVideo(place, adresse) {
+    var envoi = donnees.envois[place];
+    var r = envoi && trouverRecette(envoi.recette);
+    if (!r) { if (envoi) { oublierEnvoi(place); } return Promise.resolve(); }
+    reception = true;
+    afficherSiLibre();
+    return fetch(adresse).then(function (rep) {
+      if (!rep.ok) { throw new Error('réponse ' + rep.status); }
+      return rep.arrayBuffer();
+    }).then(function (tampon) {
+      return ouvrirEnvoi(tampon, envoi.cle).catch(function () { throw new Error('illisible'); });
+    }).then(function (v) { return garderVideo(r, v.type, v.contenu); }).then(function () {
+      oublierEnvoi(place);
+      if (enCours.id === r.id) { enCours.ajout = false; }
+    }).catch(function (e) {
+      if (e.message === 'illisible') {
+        oublierEnvoi(place);
+        dire('La vidéo reçue est abîmée. Affiche un nouveau code et renvoie-la.');
+      } else {
+        dire('Réception de la vidéo interrompue. Nouvel essai dans un instant.');
+      }
+    }).then(function () { reception = false; afficherSiLibre(); });
+  }
+
+  // Toutes les 5 s tant qu'un code vient d'être affiché, sinon de loin en loin.
+  // L'appel quotidien sans envoi évite la mise en pause du stockage gratuit après une semaine.
+  function verifierEnvois() {
+    var places = Object.keys(donnees.envois);
+    var recent = places.some(function (p) { return Date.now() - donnees.envois[p].le < HEURE / 2; });
+    var delai = recent ? 4000 : places.length ? 5 * MINUTE : 24 * HEURE;
+    if (!donnees.partage.code || document.hidden || verification || Date.now() - Math.max(dernierEtat, places.length ? 0 : donnees.eveil || 0) < delai) { return; }
+    verification = true;
+    dernierEtat = Date.now();
+    appeler({ action: 'etat', places: places }).then(function (rep) {
+      if (!places.length) { donnees.eveil = Date.now(); garder(); }
+      rep.expirees.forEach(function (p) { delete donnees.envois[p]; });
+      if (rep.expirees.length) { garder(); }
+      return Object.keys(rep.arrivees).reduce(function (suite, p) {
+        return suite.then(function () { return recevoirVideo(p, rep.arrivees[p]); });
+      }, Promise.resolve());
+    }).catch(function () { /* nouvel essai au prochain passage */ }).then(function () { verification = false; });
   }
 
   /* ---------- Coller une recette : tri du texte d'une publication ---------- */
@@ -1319,7 +1462,7 @@
   // Ne jamais interrompre quelqu'un : ni minuteur, ni saisie, ni recette ouverte, ni geste récent.
   function occupe() {
     var a = document.activeElement;
-    return donnees.minuteurs.length > 0 || videoOuverte || ajoutVideo || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
+    return donnees.minuteurs.length > 0 || videoOuverte || ajoutVideo || reception || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
       (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || Date.now() - dernierToucher < 20000;
   }
 
@@ -1384,6 +1527,7 @@
   setInterval(chercherMeteo, 20 * MINUTE);
   setInterval(recevoirEnSilence, 10 * MINUTE);
   setInterval(function () { chercherMiseAJour(); }, 2 * MINUTE);
+  setInterval(verifierEnvois, 5000);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { battre(); chercherMeteo(); recevoirEnSilence(); chercherMiseAJour(); }
   });
