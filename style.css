@@ -3,7 +3,7 @@
 @font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
 @font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
 
-:root {
+:root, [data-couleur="bleu"] {
   --email: #17469e;
   --email-clair: #2b5cb8;
   --fond: #e6edef;
@@ -13,7 +13,6 @@
   --joint: #c3d0d5;
   --cerise: #c4122f;
   --citron: #ffcf33;
-  --action: #17469e;
 }
 .nuit {
   --email: #0a1a3a;
@@ -25,6 +24,18 @@
   --joint: #25365a;
   --action: #9bb8f0;
 }
+
+/* Autres couleurs au choix dans les réglages : jour, puis nuit */
+[data-couleur="canard"] { --email: #0f5a6b; --email-clair: #1f7387; --fond: #e4eeee; }
+[data-couleur="canard"] .nuit { --email: #082a33; --email-clair: #124552; --fond: #04090b; --surface: #0b1d23; --joint: #1d3a42; --action: #8fd0de; }
+[data-couleur="vert"] { --email: #1d5c3f; --email-clair: #2f7655; --fond: #e7eee7; }
+[data-couleur="vert"] .nuit { --email: #0c2c1e; --email-clair: #1a4a34; --fond: #050a07; --surface: #0e2018; --joint: #203d30; --action: #93d3b1; }
+[data-couleur="prune"] { --email: #6b2a5b; --email-clair: #874374; --fond: #f0e8ed; }
+[data-couleur="prune"] .nuit { --email: #33122b; --email-clair: #552349; --fond: #0b0509; --surface: #23101e; --joint: #42233a; --action: #e3a6d2; }
+[data-couleur="brun"] { --email: #6b3f22; --email-clair: #87573a; --fond: #f0ebe5; }
+[data-couleur="brun"] .nuit { --email: #331d0f; --email-clair: #54331d; --fond: #0b0704; --surface: #22160e; --joint: #423022; --action: #e3b797; }
+[data-couleur="ardoise"] { --email: #3b4654; --email-clair: #566373; --fond: #e9ecef; }
+[data-couleur="ardoise"] .nuit { --email: #1a2029; --email-clair: #353f4c; --fond: #07090b; --surface: #14181e; --joint: #2d343d; --action: #b4c1d1; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
@@ -108,7 +119,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .plein { background: var(--email); color: #fff; font-weight: 600; text-align: center; padding: 0 20px; }
 .nuit .plein, .nuit #onglets button[aria-current] { background: var(--email-clair); }
 .large { width: 100%; }
-.discret { color: var(--action); font-weight: 600; padding: 0 4px; }
+.discret { color: var(--action, var(--email)); font-weight: 600; padding: 0 4px; }
 .danger { color: var(--cerise); }
 .nuit .danger { color: #ff8b9b; }
 .aide { font-size: 17px; color: var(--encre-douce); margin-top: 10px; max-width: 34em; }
@@ -129,7 +140,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 }
 .piste .marge { height: 88px; scroll-snap-align: none; cursor: default; }
 .piste .choisi { font-size: 36px; color: var(--encre); opacity: 1; }
-.piste:focus .choisi { color: var(--action); }
+.piste:focus .choisi { color: var(--action, var(--email)); }
 .unite { position: absolute; left: 50%; top: 88px; margin-left: 10px; line-height: 44px; font-weight: 600; pointer-events: none; }
 .demarrer {
   flex: none; width: 124px; height: 124px; margin-left: 22px; padding: 0; border-radius: 50%; text-align: center;
@@ -160,7 +171,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fait .texte { color: var(--encre-douce); text-decoration: line-through; }
 .oter { flex: none; width: 48px; padding: 0 12px; color: var(--encre-douce); }
 .liste .jour { font-weight: 600; min-height: 40px; align-items: flex-end; padding-bottom: 4px; }
-.heure-rdv { flex: none; width: 62px; font-weight: 600; color: var(--action); font-variant-numeric: tabular-nums; }
+.heure-rdv { flex: none; width: 62px; font-weight: 600; color: var(--action, var(--email)); font-variant-numeric: tabular-nums; }
 .en-colonnes .liste { columns: 2; column-gap: 26px; }
 .en-colonnes li { break-inside: avoid; -webkit-column-break-inside: avoid; }
 .habituels { margin: 6px 0 12px; }
@@ -184,7 +195,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ingredients .plein { margin-top: 16px; }
 .etapes li { margin-bottom: 20px; }
 .etape { display: flex; width: 100%; padding: 0; font-size: 22px; line-height: 1.4; }
-.numero { flex: none; width: 34px; font: 600 30px/1 "Barlow Condensed", sans-serif; color: var(--action); }
+.numero { flex: none; width: 34px; font: 600 30px/1 "Barlow Condensed", sans-serif; color: var(--action, var(--email)); }
 .etape-minuteurs { margin: 8px 0 0 30px; display: flex; flex-wrap: wrap; }
 .etape-minuteurs button { margin: 0 4px 6px; background: var(--citron); color: #14233f; font-weight: 600; }
 
@@ -199,6 +210,12 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .villes button { display: flex; flex-wrap: wrap; align-items: baseline; width: 100%; padding: 10px 14px; margin-top: 6px; background: var(--surface); }
 .villes .texte { flex: none; font-weight: 600; margin-right: 12px; }
 #vue section > p { max-width: 34em; margin-bottom: 10px; }
+
+/* Choix de la couleur */
+.couleurs { display: flex; flex-wrap: wrap; margin: 0 -6px; }
+.couleurs button { flex: 0 0 90px; padding: 4px 0; text-align: center; }
+.pastille { display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin: 0 auto 4px; border-radius: 50%; background: var(--email); color: #fff; box-shadow: inset 0 0 0 4px var(--email), inset 0 0 0 7px #fff; }
+.couleurs [aria-checked="true"] { font-weight: 600; }
 
 #message {
   position: fixed; left: calc(50% + 193px); bottom: 24px; width: max-content; max-width: 580px; padding: 8px 10px 8px 20px;

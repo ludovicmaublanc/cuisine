@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 5; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 6; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -33,6 +33,7 @@
     d.ville = d.ville || null;
     d.meteo = d.meteo || null;
     d.duree = d.duree || [0, 5, 0]; // heures, minutes, secondes
+    d.couleur = d.couleur || 'bleu';
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
     return d;
   }
@@ -821,6 +822,27 @@
 
   /* ---------- Écran : réglages ---------- */
 
+  // Les teintes de chaque couleur sont dans style.css.
+  var COULEURS = [['bleu', 'Bleu'], ['canard', 'Canard'], ['vert', 'Vert'], ['prune', 'Prune'], ['brun', 'Brun'], ['ardoise', 'Ardoise']];
+
+  function appliquerCouleur() { document.documentElement.setAttribute('data-couleur', donnees.couleur); }
+
+  function sectionCouleur() {
+    return h('section', {}, [
+      h('h2', {}, 'Couleur de l\'appli'),
+      h('div', { classe: 'couleurs', role: 'radiogroup', 'aria-label': 'Couleur de l\'appli' }, COULEURS.map(function (c) {
+        var choisie = c[0] === donnees.couleur;
+        return h('button', {
+          type: 'button', role: 'radio', 'aria-checked': choisie ? 'true' : 'false',
+          clic: function () { donnees.couleur = c[0]; garder(); appliquerCouleur(); afficher(); }
+        }, [
+          h('span', { classe: 'pastille', 'data-couleur': c[0] }, choisie ? dessin([['M10 25l9 9l19-21', 'coche']], 34) : null),
+          h('span', {}, c[1])
+        ]);
+      }))
+    ]);
+  }
+
   function vueReglages() {
     var ville = h('input', { type: 'text', placeholder: 'Nom de la ville', 'aria-label': 'Nom de la ville', autocomplete: 'off' });
     var resultats = h('div', { classe: 'villes' });
@@ -873,13 +895,9 @@
       h('section', {}, [
         h('h2', {}, 'Sonnerie'),
         h('button', { type: 'button', classe: 'plein', clic: function () { debloquerSon(); carillon(); } }, 'Tester la sonnerie'),
-        h('p', { classe: 'aide' }, 'Si tu n\'entends rien, monte le volume et vérifie le bouton sur le côté de l\'iPad : il peut couper le son.')
+        h('p', { classe: 'aide' }, 'Si tu n\'entends rien, monte le volume et vérifie le bouton sur le côté de l\'iPad : il peut couper le son. Un minuteur ne sonne que si cette appli est à l\'écran.')
       ]),
-      h('section', {}, [
-        h('h2', {}, 'Garder l\'écran allumé'),
-        h('p', {}, 'Dans les Réglages de l\'iPad, ouvre « Luminosité et affichage », puis « Verrouillage auto », et choisis « Jamais ». Laisse l\'iPad branché.'),
-        h('p', { classe: 'aide' }, 'Un minuteur ne sonne que si cette appli est à l\'écran.')
-      ]),
+      sectionCouleur(),
       sectionVersion()
     ];
   }
@@ -948,6 +966,7 @@
 
   /* ---------- Démarrage ---------- */
 
+  appliquerCouleur();
   afficher();
   dessinerMinuteurs();
   dessinerMeteo();
