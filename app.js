@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 6; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 7; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -34,6 +34,7 @@
     d.meteo = d.meteo || null;
     d.duree = d.duree || [0, 5, 0]; // heures, minutes, secondes
     d.couleur = d.couleur || 'bleu';
+    d.partage = d.partage || { code: '', lu: '', recues: {} };
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
     return d;
   }
@@ -517,13 +518,13 @@
   function afficherSiLibre() {
     var a = document.activeElement;
     var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
-    if (!saisie && ecran.nom !== 'edition' && ecran.nom !== 'reglages') { afficher(); }
+    if (!saisie && ecran.nom !== 'edition' && ecran.nom !== 'coller' && ecran.nom !== 'reglages') { afficher(); }
   }
 
   function afficher() {
     var aFaire = donnees.courses.filter(function (c) { return !c.fait; }).length;
     var rubriques = [['jour', 'Aujourd\'hui'], ['recettes', 'Recettes'], ['courses', 'Courses'], ['reglages', 'Réglages']];
-    var active = ecran.nom === 'recette' || ecran.nom === 'edition' ? 'recettes' : ecran.nom;
+    var active = ecran.nom === 'recette' || ecran.nom === 'edition' || ecran.nom === 'coller' ? 'recettes' : ecran.nom;
     remplir($('onglets'), rubriques.map(function (r) {
       return h('button', {
         type: 'button', 'aria-current': r[0] === active ? 'page' : null,
@@ -693,7 +694,10 @@
     return [h('section', {}, [
       h('div', { classe: 'entete' }, [
         h('h2', {}, 'Recettes'),
-        h('button', { type: 'button', classe: 'plein', clic: function () { aller('edition'); } }, 'Nouvelle recette')
+        h('div', { classe: 'entete-actions' }, [
+          h('button', { type: 'button', classe: 'discret', clic: function () { aller('coller'); } }, 'Coller une recette'),
+          h('button', { type: 'button', classe: 'plein', clic: function () { aller('edition'); } }, 'Nouvelle recette')
+        ])
       ]),
       triees.length ? h('ul', { classe: 'recettes' }, triees.map(function (r) {
         return h('li', {}, h('button', { type: 'button', clic: function () { ouvrirRecette(r); } }, [
@@ -736,6 +740,8 @@
         h('button', { type: 'button', classe: 'discret', clic: function () { aller('edition', r.id); } }, 'Modifier')
       ]),
       h('h1', {}, r.titre),
+      r.source && /^https:\/\//.test(r.source) && h('p', { classe: 'source' },
+        h('a', { href: r.source, target: '_blank', rel: 'noopener' }, 'Voir la publication' + (r.auteur ? ' de ' + r.auteur : ' d\'origine'))),
       h('div', { classe: 'deux recette' }, [
         h('div', { classe: 'ingredients' }, [
           h('div', { classe: 'portions' }, [
@@ -776,10 +782,11 @@
 
   function vueEdition() {
     var r = ecran.id && trouverRecette(ecran.id);
-    var titre = h('input', { type: 'text', id: 'e-titre', valeur: r ? r.titre : '', autocomplete: 'off' });
-    var portions = h('input', { type: 'number', id: 'e-portions', min: 1, max: 50, valeur: r ? r.portions : 4 });
-    var ingredients = h('textarea', { id: 'e-ingredients', rows: 9, placeholder: '200 g de farine\n3 œufs', valeur: r ? r.ingredients.join('\n') : '' });
-    var etapes = h('textarea', { id: 'e-etapes', rows: 9, placeholder: 'Mélanger la farine et les œufs.\nCuire 20 min à 180 °C.', valeur: r ? r.etapes.join('\n') : '' });
+    var depart = r || ecran.brouillon || { titre: '', portions: 4, ingredients: [], etapes: [] };
+    var titre = h('input', { type: 'text', id: 'e-titre', valeur: depart.titre, autocomplete: 'off' });
+    var portions = h('input', { type: 'number', id: 'e-portions', min: 1, max: 50, valeur: depart.portions });
+    var ingredients = h('textarea', { id: 'e-ingredients', rows: 9, placeholder: '200 g de farine\n3 œufs', valeur: depart.ingredients.join('\n') });
+    var etapes = h('textarea', { id: 'e-etapes', rows: 9, placeholder: 'Mélanger la farine et les œufs.\nCuire 20 min à 180 °C.', valeur: depart.etapes.join('\n') });
     function lignes(t) { return t.value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean); }
     function retour() { if (r) { ouvrirRecette(r); } else { aller('recettes'); } }
     return [h('form', {
@@ -800,6 +807,7 @@
       }
     }, [
       h('h2', {}, r ? 'Modifier la recette' : 'Nouvelle recette'),
+      ecran.brouillon && h('p', {}, 'Vérifie la fiche avant de l\'enregistrer : le tri entre ingrédients et étapes est automatique.'),
       h('div', { classe: 'champs' }, [
         h('div', { classe: 'champ grand' }, [h('label', { 'for': 'e-titre' }, 'Nom'), titre]),
         h('div', { classe: 'champ' }, [h('label', { 'for': 'e-portions' }, 'Portions'), portions])
@@ -819,6 +827,149 @@
       ])
     ])];
   }
+
+  /* ---------- Coller une recette : tri du texte d'une publication ---------- */
+
+  var QUANTITE = /^(\d|[½¼¾⅓⅔]|une? |deux |trois |quatre |quelques |sel\b|poivre\b|huile\b|pinc[ée]e)/i;
+  var TITRE_INGREDIENTS = /^(les |la liste des )?ingr[ée]dients?(?![a-zà-ÿ])/i;
+  var TITRE_ETAPES = /^(la |les )?(pr[ée]paration|[ée]tapes?|instructions?|r[ée]alisation|recette|m[ée]thode|method|directions?)(?![a-zà-ÿ])[^.]{0,20}$/i;
+  var PORTIONS = /(?:pour|serves|for)\s+(\d{1,2})(?:\s*(?:à|-)\s*\d+)?(?!\s*(?:min|h\b|g\b|°|\d))|(\d{1,2})\s*(?:personnes?|pers\b|portions?|parts?\b|servings?)/i;
+
+  // Enlève les émojis, puces et mots-clés qui décorent les légendes.
+  function nettoyer(ligne) {
+    return ligne
+      .replace(/([0-9])\ufe0f?\u20e3/g, '$1. ')
+      .replace(/[\ud800-\udbff][\udc00-\udfff]|[\u2190-\u21ff\u2300-\u27bf\u2b00-\u2bff\ufe0f\u200d]/g, '')
+      .replace(/#[^\s#]+/g, '')
+      .replace(/^\s*@[\w.]+\s*$/, '')
+      .replace(/^[\s\-–—•·*▪◦>|.:]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function trier(texte) {
+    var fiche = { titre: '', portions: 4, ingredients: [], etapes: [] };
+    var portions = PORTIONS.exec(texte);
+    if (portions) { fiche.portions = Math.max(1, Math.min(50, +(portions[1] || portions[2]))); }
+    var lignes = texte.split(/\r?\n/).map(nettoyer).filter(function (l) { return /[a-zà-ÿ0-9]/i.test(l); });
+    var partie = '';
+    var titree = lignes.some(function (l) { return TITRE_INGREDIENTS.test(l); });
+    lignes.forEach(function (l) {
+      if (TITRE_INGREDIENTS.test(l)) {
+        partie = 'ingredients';
+        // « Ingrédients : 200 g de farine, 3 œufs » tient parfois sur une seule ligne.
+        var suite = l.indexOf(':') < 0 ? '' : l.slice(l.indexOf(':') + 1).trim();
+        if (suite) { fiche.ingredients = fiche.ingredients.concat(suite.split(/,\s+|\s*;\s*/)); }
+        return;
+      }
+      if (fiche.titre && TITRE_ETAPES.test(l)) { partie = 'etapes'; return; }
+      if (!fiche.titre && !QUANTITE.test(l)) { fiche.titre = l.replace(/\s*[:!.]+$/, '').slice(0, 80); return; }
+      var numero = /^(?:[ée]tape\s*)?\d{1,2}\s*(?:[.)\/:]|-\s)\s*(?!\d)/i.exec(l);
+      if (numero) { partie = 'etapes'; l = l.slice(numero[0].length); }
+      if (!l) { return; }
+      if (partie) { fiche[partie].push(partie === 'etapes' ? majuscule(l) : l); return; }
+      // Avant le titre « Ingrédients », il n'y a que de la présentation.
+      if (titree || (PORTIONS.test(l) && l.length < 40)) { return; }
+      if (QUANTITE.test(l) && l.length < 70) { fiche.ingredients.push(l); return; }
+      if (fiche.ingredients.length) { fiche.etapes.push(majuscule(l)); }
+    });
+    return fiche;
+  }
+
+  function vueColler() {
+    var texte = h('textarea', { id: 'c-texte', rows: 12, 'aria-label': 'Texte de la recette' });
+    return [h('form', {
+      classe: 'edition',
+      envoi: function () {
+        if (!texte.value.trim()) { dire('Colle d\'abord le texte de la recette.'); texte.focus(); return; }
+        var fiche = trier(texte.value);
+        ecran = { nom: 'edition', brouillon: fiche };
+        afficher();
+        $('vue').scrollTop = 0;
+        if (!fiche.ingredients.length && !fiche.etapes.length) { dire('Ni ingrédients ni étapes trouvés dans ce texte.'); }
+      }
+    }, [
+      h('h2', {}, 'Coller une recette'),
+      h('p', {}, 'Copie la légende d\'une publication Instagram, puis colle-la ici.'),
+      texte,
+      h('div', { classe: 'boutons' }, [
+        h('button', { type: 'submit', classe: 'plein' }, 'Remplir la fiche'),
+        h('button', { type: 'button', classe: 'discret', clic: function () { aller('recettes'); } }, 'Abandonner')
+      ])
+    ])];
+  }
+
+  /* ---------- Recettes envoyées à l'iPad ----------
+     recettes-partagees.json est public mais chiffré : seul le code saisi dans les réglages l'ouvre. */
+
+  function octets(base64) {
+    var brut = atob(base64);
+    var t = new Uint8Array(brut.length);
+    for (var i = 0; i < brut.length; i++) { t[i] = brut.charCodeAt(i); }
+    return t;
+  }
+
+  function dechiffrer(paquet, code) {
+    var c = window.crypto.subtle;
+    return c.importKey('raw', new TextEncoder().encode(code), { name: 'PBKDF2' }, false, ['deriveKey']).then(function (base) {
+      return c.deriveKey({ name: 'PBKDF2', salt: octets(paquet.sel), iterations: 100000, hash: 'SHA-256' },
+        base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    }).then(function (cle) {
+      return c.decrypt({ name: 'AES-GCM', iv: octets(paquet.iv) }, cle, octets(paquet.donnees));
+    }).then(function (clair) { return JSON.parse(new TextDecoder().decode(clair)); });
+  }
+
+  // Ajoute les recettes jamais reçues. Celles modifiées ou supprimées sur l'iPad ne reviennent pas.
+  function recevoirRecettes(nouveauCode) {
+    var code = nouveauCode || donnees.partage.code;
+    if (!code) { return Promise.resolve(0); }
+    return chercherJson('recettes-partagees.json').then(function (paquet) {
+      if (!nouveauCode && paquet.iv === donnees.partage.lu) { return 0; }
+      return dechiffrer(paquet, code).catch(function () { throw new Error('code'); }).then(function (liste) {
+        var ajoutees = liste.filter(function (r) { return !donnees.partage.recues[r.id]; });
+        ajoutees.forEach(function (r) {
+          donnees.partage.recues[r.id] = 1;
+          if (!trouverRecette(r.id)) { donnees.recettes.push(r); }
+        });
+        donnees.partage.code = code;
+        donnees.partage.lu = paquet.iv;
+        garder();
+        if (ajoutees.length) {
+          if (ecran.nom === 'recettes') { afficherSiLibre(); }
+          dire(ajoutees.length > 1 ? ajoutees.length + ' nouvelles recettes reçues' : 'Nouvelle recette reçue : ' + ajoutees[0].titre);
+        }
+        return ajoutees.length;
+      });
+    });
+  }
+
+  function sectionPartage() {
+    var actif = !!donnees.partage.code;
+    var champ = h('input', { type: 'text', placeholder: 'Code de réception', 'aria-label': 'Code de réception', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    var nombre = Object.keys(donnees.partage.recues).length;
+    return h('section', {}, [
+      h('h2', {}, 'Recettes envoyées à l\'iPad'),
+      h('p', {}, actif
+        ? 'Réception activée. ' + (nombre ? nombre + (nombre > 1 ? ' recettes reçues.' : ' recette reçue.') : 'Aucune recette reçue pour le moment.')
+        : 'Saisis ton code une seule fois : les recettes préparées pour toi arriveront ensuite toutes seules.'),
+      !actif && h('form', {
+        classe: 'ajout',
+        envoi: function () {
+          var code = champ.value.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (!code) { champ.focus(); return; }
+          champ.blur();
+          recevoirRecettes(code).then(function (n) {
+            if (ecran.nom === 'reglages') { afficher(); }
+            if (!n) { dire('Réception activée'); }
+          }).catch(function (e) {
+            dire(e.message === 'code' ? 'Ce code ne fonctionne pas. Vérifie chaque caractère.' : 'Réception impossible. Vérifie la connexion Wi-Fi, puis réessaie.');
+          });
+        }
+      }, [champ, h('button', { type: 'submit' }, 'Activer')])
+    ]);
+  }
+
+  function recevoirEnSilence() { recevoirRecettes().catch(function () { /* nouvel essai plus tard */ }); }
 
   /* ---------- Écran : réglages ---------- */
 
@@ -898,13 +1049,14 @@
         h('p', { classe: 'aide' }, 'Si tu n\'entends rien, monte le volume et vérifie le bouton sur le côté de l\'iPad : il peut couper le son. Un minuteur ne sonne que si cette appli est à l\'écran.')
       ]),
       sectionCouleur(),
+      sectionPartage(),
       sectionVersion()
     ];
   }
 
   var VUES = {
     jour: vueJour, recettes: vueRecettes, recette: vueRecette,
-    edition: vueEdition, courses: vueCourses, reglages: vueReglages
+    edition: vueEdition, coller: vueColler, courses: vueCourses, reglages: vueReglages
   };
 
   /* ---------- Mises à jour ---------- */
@@ -915,7 +1067,7 @@
   // Ne jamais interrompre quelqu'un : ni minuteur, ni saisie, ni recette ouverte, ni geste récent.
   function occupe() {
     var a = document.activeElement;
-    return donnees.minuteurs.length > 0 || ecran.nom === 'edition' || ecran.nom === 'recette' ||
+    return donnees.minuteurs.length > 0 || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
       (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || Date.now() - dernierToucher < 20000;
   }
 
@@ -973,12 +1125,14 @@
   battre();
   chercherMeteo();
   annoncerVersion();
+  recevoirEnSilence();
   chercherMiseAJour();
   setInterval(battre, 250);
   setInterval(chercherMeteo, 20 * MINUTE);
+  setInterval(recevoirEnSilence, 10 * MINUTE);
   setInterval(function () { chercherMiseAJour(); }, 2 * MINUTE);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) { battre(); chercherMeteo(); chercherMiseAJour(); }
+    if (!document.hidden) { battre(); chercherMeteo(); recevoirEnSilence(); chercherMiseAJour(); }
   });
   window.addEventListener('online', chercherMeteo);
 
