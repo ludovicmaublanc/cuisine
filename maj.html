@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Cuisine : mise à jour</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body { font: 24px/1.4 "Avenir Next", sans-serif; background: #17469e; color: #fff; text-align: center; padding: 20% 10%; }</style>
+</head>
+<body>
+<p id="etat">Récupération de la dernière version…</p>
+<script>
+// Page de secours : oublie l'ancienne version gardée par le navigateur, sans toucher aux listes.
+(function () {
+  function enregistrements() {
+    if (!navigator.serviceWorker) { return []; }
+    return navigator.serviceWorker.getRegistrations().then(function (rs) {
+      return Promise.all(rs.map(function (r) { return r.scope.indexOf('/cuisine/') >= 0 ? r.unregister() : null; }));
+    });
+  }
+  function anciennesCopies() {
+    if (!window.caches) { return []; }
+    return caches.keys().then(function (noms) {
+      return Promise.all(noms.map(function (n) { return n.indexOf('cuisine-') === 0 ? caches.delete(n) : null; }));
+    });
+  }
+  Promise.resolve().then(enregistrements).then(anciennesCopies).then(function () {
+    return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'app.js'].map(function (f) {
+      return fetch(f, { cache: 'reload' });
+    }));
+  }).then(function () { location.replace('./'); }).catch(function () {
+    document.getElementById('etat').textContent = 'Mise à jour impossible. Vérifie la connexion Wi-Fi, puis recharge cette page.';
+  });
+})();
+</script>
+</body>
+</html>

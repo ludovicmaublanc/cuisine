@@ -3,6 +3,7 @@
 (function () {
   'use strict';
 
+  var VERSION = 4; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -890,39 +891,41 @@
 
   /* ---------- Mises à jour ---------- */
 
-  var inscription = null;
-
-  // Une nouvelle version s'installe seule, puis la page se recharge (voir controllerchange).
-  function chercherMiseAJour() {
-    if (!inscription) { return Promise.reject(new Error('hors service')); }
-    var recherche = inscription.update();
-    recherche.catch(function () { /* hors ligne : on réessaiera */ });
-    return recherche;
+  // Compare la version ouverte à celle en ligne, et recharge la page si elle a changé.
+  function chercherMiseAJour(demandee) {
+    fetch('app.js', { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) { throw new Error('réponse ' + r.status); }
+      return r.text();
+    }).then(function (texte) {
+      var r = /var VERSION = (\d+);/.exec(texte);
+      if (!r || +r[1] === VERSION) {
+        if (demandee) { dire('Tu as déjà la dernière version.'); }
+        return;
+      }
+      var a = document.activeElement;
+      var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+      // Ne jamais couper un minuteur ni une saisie : la mise à jour attendra.
+      if (donnees.minuteurs.length || saisie || ecran.nom === 'edition') {
+        if (demandee) { dire('Nouvelle version trouvée. Réessaie quand le minuteur sera terminé.'); }
+        return;
+      }
+      // Si l'ancienne version revient malgré tout, ne pas recharger en boucle.
+      var essai = 'cuisine-essai-' + r[1];
+      if (!demandee && sessionStorage.getItem(essai)) { return; }
+      sessionStorage.setItem(essai, '1');
+      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'app.js'].map(function (f) {
+        return fetch(f, { cache: 'reload' });
+      })).then(function () { location.reload(); });
+    }).catch(function () {
+      if (demandee) { dire('Recherche impossible. Vérifie la connexion Wi-Fi, puis réessaie.'); }
+    });
   }
 
   function sectionVersion() {
-    var version = h('span', {}, '…');
-    if ('caches' in window) {
-      caches.keys().then(function (noms) {
-        var numeros = noms.filter(function (n) { return n.indexOf('cuisine-') === 0; })
-          .map(function (n) { return +n.slice(8); });
-        version.textContent = numeros.length ? String(Math.min.apply(null, numeros)) : 'inconnue';
-      });
-    } else { version.textContent = 'inconnue'; }
     return h('section', {}, [
       h('h2', {}, 'Mise à jour'),
-      h('p', {}, ['Version ', version]),
-      h('button', {
-        type: 'button', classe: 'plein',
-        clic: function () {
-          if (donnees.minuteurs.length) { dire('Un minuteur est en cours. Réessaie quand il sera terminé.'); return; }
-          dire('Recherche…');
-          chercherMiseAJour().then(function () {
-            if (inscription.installing || inscription.waiting) { dire('Nouvelle version trouvée, l\'appli va se recharger.'); }
-            else { dire('Tu as déjà la dernière version.'); }
-          }).catch(function () { dire('Recherche impossible. Vérifie la connexion Wi-Fi, puis réessaie.'); });
-        }
-      }, 'Chercher une mise à jour')
+      h('p', {}, 'Version ' + VERSION),
+      h('button', { type: 'button', classe: 'plein', clic: function () { chercherMiseAJour(true); } }, 'Chercher une mise à jour')
     ]);
   }
 
@@ -933,8 +936,10 @@
   dessinerMeteo();
   battre();
   chercherMeteo();
+  chercherMiseAJour();
   setInterval(battre, 250);
   setInterval(chercherMeteo, 20 * MINUTE);
+  setInterval(function () { chercherMiseAJour(); }, 60 * MINUTE);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { battre(); chercherMeteo(); chercherMiseAJour(); }
   });
@@ -949,15 +954,6 @@
   });
 
   if ('serviceWorker' in navigator) {
-    // Après une mise à jour, recharger tout de suite, sauf si cela couperait un minuteur ou une saisie.
-    var dejaInstallee = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', function () {
-      var a = document.activeElement;
-      var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
-      if (dejaInstallee && !donnees.minuteurs.length && !saisie && ecran.nom !== 'edition') { location.reload(); }
-    });
-    navigator.serviceWorker.register('sw.js').then(function (r) { inscription = r; })
-      .catch(function () { /* l'appli marche aussi sans */ });
-    setInterval(chercherMiseAJour, 60 * MINUTE);
+    navigator.serviceWorker.register('sw.js').catch(function () { /* l'appli marche aussi sans */ });
   }
 })();
