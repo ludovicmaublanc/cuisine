@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 10; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 11; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -785,20 +785,38 @@
 
   // Pas de lien direct : sur iOS 12, au retour d'un site ouvert depuis l'icône, l'appli peut rester sur un écran vide.
   function publication(r) {
-    var ouverte = !!enCours.publication;
+    var ouverte = videoOuverte === r.source;
     return h('div', { classe: 'source' }, [
       h('button', {
         type: 'button', classe: 'discret', 'aria-expanded': ouverte ? 'true' : 'false',
-        clic: function () { enCours.publication = !ouverte; afficher(); }
+        clic: function () { montrerVideo(ouverte ? null : r.source); }
       }, ouverte ? 'Masquer la publication' : 'Voir la publication' + (r.auteur ? ' de ' + r.auteur : ' d\'origine')),
       ouverte && h('div', { classe: 'publication' }, [
         dessinerCode(r.source),
         h('div', {}, [
-          h('p', {}, 'Vise ce code avec l\'appareil photo de ton téléphone pour ouvrir la publication.'),
+          h('p', {}, 'Instagram ne laisse pas toutes les vidéos se lire dans l\'appli. Si celle-ci ne démarre pas, vise ce code avec l\'appareil photo de ton téléphone.'),
           h('p', { classe: 'doux' }, r.source.replace(/^https:\/\/(www\.)?/, ''))
         ])
       ])
     ]);
+  }
+
+  /* Lecteur intégré d'Instagram, à la place de la météo.
+     sandbox sans allow-popups : aucun lien du lecteur ne peut faire quitter l'appli. */
+  var videoOuverte = null;
+
+  function montrerVideo(source) {
+    var code = /instagram\.com\/(?:p|reel|tv)\/([\w-]+)/.exec(source || '');
+    videoOuverte = source;
+    $('plaque').className = code ? 'avec-video' : '';
+    remplir($('video'), code ? [
+      h('div', { classe: 'lecteur' }, h('iframe', {
+        src: 'https://www.instagram.com/p/' + code[1] + '/embed/', title: 'Vidéo Instagram',
+        sandbox: 'allow-scripts allow-same-origin', allow: 'autoplay; fullscreen', allowfullscreen: '', frameborder: 0
+      })),
+      h('button', { type: 'button', clic: function () { montrerVideo(null); } }, 'Fermer la vidéo')
+    ] : []);
+    afficher();
   }
 
   function dessinerCode(texte) {
@@ -1180,7 +1198,7 @@
   // Ne jamais interrompre quelqu'un : ni minuteur, ni saisie, ni recette ouverte, ni geste récent.
   function occupe() {
     var a = document.activeElement;
-    return donnees.minuteurs.length > 0 || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
+    return donnees.minuteurs.length > 0 || videoOuverte || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
       (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || Date.now() - dernierToucher < 20000;
   }
 
