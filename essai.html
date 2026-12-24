@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Essai vidéo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Page provisoire, à ouvrir dans Safari et non depuis l'icône. Un seul lecteur à la fois : l'iPad n'a que 1 Go de mémoire. -->
+<style>
+body { margin: 0; padding: 20px; font: 20px/1.4 "Avenir Next", sans-serif; background: #e6edef; color: #14233f; }
+h1 { font-size: 28px; margin: 0 0 12px; }
+p { margin: 0 0 14px; max-width: 34em; }
+button { font: inherit; font-weight: 600; min-height: 52px; padding: 0 20px; margin: 0 10px 14px 0; border: 0; border-radius: 8px; background: #fff; color: #17469e; -webkit-appearance: none; }
+button.choisi { background: #17469e; color: #fff; }
+#cadre { width: 326px; height: 480px; background: #000; }
+#cadre iframe, #cadre video { display: block; width: 326px; height: 480px; border: 0; }
+#cadre iframe { background: #fff; }
+</style>
+</head>
+<body>
+<h1>Essai vidéo</h1>
+<p id="alerte"></p>
+<div id="boutons"><button type="button">Essai 1</button><button type="button">Essai 2</button><button type="button">Essai 3</button></div>
+<p id="etat">Appuie sur « Essai 1 ».</p>
+<div id="cadre"></div>
+<script>
+(function () {
+  var cadre = document.getElementById('cadre');
+  var etat = document.getElementById('etat');
+  var boutons = document.querySelectorAll('button');
+  var ADRESSE = 'https://www.instagram.com/p/DWGpE0FDSOn/embed/';
+  if (navigator.standalone) {
+    document.getElementById('alerte').textContent = 'Ouvre cette page dans Safari, pas depuis l\'icône Cuisine.';
+    document.getElementById('boutons').style.display = etat.style.display = 'none';
+    return;
+  }
+
+  function simple() {
+    var v = document.createElement('video');
+    v.setAttribute('playsinline', '');
+    v.controls = true;
+    cadre.appendChild(v);
+    etat.textContent = 'Chargement…';
+    v.addEventListener('loadeddata', function () { etat.textContent = 'Prête. Appuie sur lecture dans l\'image.'; });
+    v.addEventListener('timeupdate', function () { if (v.currentTime > 0.5) { etat.textContent = 'Essai 1 : la vidéo se lit.'; } });
+    v.addEventListener('error', function () { etat.textContent = 'Essai 1 : erreur ' + (v.error ? v.error.code : '') + '.'; });
+    // En mémoire, car Safari refuse une vidéo servie en entier par le service worker.
+    fetch('essai.mp4').then(function (r) { return r.blob(); }).then(function (b) {
+      v.src = URL.createObjectURL(new Blob([b], { type: 'video/mp4' }));
+      v.load();
+    }).catch(function () { etat.textContent = 'Essai 1 : téléchargement impossible.'; });
+  }
+
+  function instagram(protege) {
+    var f = document.createElement('iframe');
+    if (protege) { f.setAttribute('sandbox', 'allow-scripts allow-same-origin'); }
+    f.setAttribute('allowfullscreen', '');
+    f.src = ADRESSE;
+    cadre.appendChild(f);
+    etat.textContent = 'Attends que l\'image apparaisse, puis appuie une fois au milieu et patiente 15 secondes.';
+  }
+
+  var essais = [simple, function () { instagram(false); }, function () { instagram(true); }];
+  Array.prototype.forEach.call(boutons, function (b, i) {
+    b.addEventListener('click', function () {
+      while (cadre.firstChild) { cadre.removeChild(cadre.firstChild); }
+      Array.prototype.forEach.call(boutons, function (x) { x.className = x === b ? 'choisi' : ''; });
+      essais[i]();
+    });
+  });
+})();
+</script>
+</body>
+</html>
