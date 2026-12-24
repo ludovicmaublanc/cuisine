@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 17; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 18; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1090,6 +1090,7 @@
   var SERVEUR = 'https://hzslfebbwgzoeqiecvdw.supabase.co/functions/v1/videos';
   var HEURE = 60 * MINUTE;
   var reception = false; // une vidéo est en train d'arriver
+  var etapeReception = '';
   var preparation = ''; // id de la recette dont le QR code se prépare
   var echecEnvoi = false;
   var dernierEtat = 0;
@@ -1145,7 +1146,7 @@
         place
           ? h('p', {}, 'Télécharge la vidéo dans Instagram sur ton téléphone, puis vise ce code pour l\'envoyer ici.')
           : h('p', {}, echecEnvoi ? 'Envoi depuis le téléphone indisponible. Vérifie la connexion Wi-Fi, puis réessaie.' : 'Préparation du code…'),
-        place && h('p', { classe: 'doux', role: 'status' }, reception ? 'Réception de la vidéo…' : 'En attente de la vidéo. Laisse l\'appli ouverte.'),
+        place && h('p', { classe: 'doux', role: 'status', id: 'etat-envoi' }, reception ? etapeReception : 'En attente de la vidéo. Laisse l\'appli ouverte.'),
         echecEnvoi && !place && h('button', { type: 'button', classe: 'discret', clic: function () { preparerEnvoi(r); } }, 'Réessayer'),
         h('button', { type: 'button', classe: 'discret', clic: function () { choisirVideo(r); } }, 'Choisir une vidéo de l\'iPad')
       ])
@@ -1171,16 +1172,36 @@
     appeler({ action: 'fini', place: place }).catch(function () {});
   }
 
+  function direReception(texte) {
+    etapeReception = texte;
+    if ($('etat-envoi')) { $('etat-envoi').textContent = texte; }
+  }
+
+  // Une vidéo met parfois plusieurs minutes à arriver : l'avancement montre que rien n'est bloqué.
+  function telecharger(adresse) {
+    return new Promise(function (ok, echec) {
+      var x = new XMLHttpRequest();
+      x.open('GET', adresse);
+      x.responseType = 'arraybuffer';
+      x.timeout = 15 * MINUTE;
+      x.onprogress = function (e) {
+        if (e.lengthComputable) { direReception('Réception de la vidéo : ' + Math.floor(e.loaded / e.total * 100) + ' %. Laisse l\'appli ouverte.'); }
+      };
+      x.onload = function () { if (x.status === 200 && x.response) { ok(x.response); } else { echec(new Error('réponse ' + x.status)); } };
+      x.onerror = x.ontimeout = x.onabort = function () { echec(new Error('réseau')); };
+      x.send();
+    });
+  }
+
   function recevoirVideo(place, adresse) {
     var envoi = donnees.envois[place];
     var r = envoi && trouverRecette(envoi.recette);
     if (!r) { if (envoi) { oublierEnvoi(place); } return Promise.resolve(); }
     reception = true;
+    etapeReception = 'La vidéo arrive…';
     afficherSiLibre();
-    return fetch(adresse).then(function (rep) {
-      if (!rep.ok) { throw new Error('réponse ' + rep.status); }
-      return rep.arrayBuffer();
-    }).then(function (tampon) {
+    return telecharger(adresse).then(function (tampon) {
+      direReception('Enregistrement de la vidéo…');
       return ouvrirEnvoi(tampon, envoi.cle).catch(function () { throw new Error('illisible'); });
     }).then(function (v) { return garderVideo(r, v.type, v.contenu); }).then(function () {
       oublierEnvoi(place);
