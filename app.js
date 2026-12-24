@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 18; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 19; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -104,6 +104,8 @@
     });
     return s;
   }
+
+  function etoile(taille) { return dessin([['M24 5l5.9 12 13.2 1.9-9.6 9.3 2.3 13.2L24 35.2l-11.8 6.2 2.3-13.2-9.6-9.3L18.1 17z', 'etoile']], taille); }
 
   function croix() { return dessin([['M14 14L34 34M34 14L14 34', 'trait']], 24); }
 
@@ -700,9 +702,20 @@
 
   var CATEGORIES = ['Plats', 'Accompagnements', 'Apéro', 'Desserts', 'Pains', 'Airfryer', 'Cocktails'];
   var recherche = '';
-  var categorie = ''; // vide : toutes les recettes
+  var FAVORIS = 'Favoris';
+  var DERNIERS = 'Derniers ajouts';
+  var categorie = ''; // FAVORIS, DERNIERS ou une des CATEGORIES ; vide : toutes les recettes
 
-  function estDans(r, nom) { return !nom || (r.categories || []).indexOf(nom) >= 0; }
+  // Les 10 dernières recettes ajoutées ou modifiées (« change »), la plus récente en premier.
+  // Avant la version 19 la date n'était pas gardée : les recettes avec vidéo passent alors devant, puis les dernières arrivées.
+  function derniers() {
+    function date(r) { return r.change || (donnees.videos[r.id] ? 1 : 0); }
+    return donnees.recettes.map(function (r, i) { return { recette: r, place: i }; }).sort(function (a, b) {
+      return date(b.recette) - date(a.recette) || b.place - a.place;
+    }).slice(0, 10).map(function (x) { return x.recette; });
+  }
+
+  function estDans(r, nom) { return (r.categories || []).indexOf(nom) >= 0; }
 
   function compter(n, mot) { return n + ' ' + mot + (n > 1 ? 's' : ''); }
 
@@ -714,7 +727,12 @@
   function vueRecettes() {
     var triees = donnees.recettes.slice().sort(function (a, b) { return a.titre.localeCompare(b.titre, 'fr'); });
     var utiles = CATEGORIES.filter(function (c) { return triees.some(function (r) { return estDans(r, c); }); });
-    if (utiles.indexOf(categorie) < 0) { categorie = ''; }
+    var listes = {};
+    listes[''] = triees;
+    listes[FAVORIS] = triees.filter(function (r) { return r.favori; });
+    listes[DERNIERS] = derniers();
+    utiles.forEach(function (c) { listes[c] = triees.filter(function (r) { return estDans(r, c); }); });
+    if (!listes[categorie]) { categorie = ''; }
     var zone = h('div', {});
     var puces = h('div', { classe: 'puces categories', role: 'group', 'aria-label': 'Catégories' });
     var champ = h('input', {
@@ -724,27 +742,26 @@
     champ.addEventListener('input', function () { recherche = champ.value; lister(); });
     function choisir(nom) { categorie = nom; lister(); }
     function lister() {
-      remplir(puces, [''].concat(utiles).map(function (c) {
-        var nombre = triees.filter(function (r) { return estDans(r, c); }).length;
+      remplir(puces, ['', FAVORIS, DERNIERS].concat(utiles).map(function (c) {
         return h('button', {
           type: 'button', 'aria-pressed': c === categorie ? 'true' : 'false', clic: function () { choisir(c); }
-        }, [c || 'Toutes', h('span', { classe: 'combien' }, nombre)]);
+        }, [c === FAVORIS && etoile(20), c || 'Toutes', h('span', { classe: 'combien' }, listes[c].length)]);
       }));
       var mots = triees.length > 8 ? simplifier(recherche).split(/\s+/).filter(Boolean) : [];
-      var visibles = triees.filter(function (r) {
-        if (!estDans(r, categorie)) { return false; }
+      var visibles = listes[categorie].filter(function (r) {
         var texte = simplifier(r.titre + ' ' + r.ingredients.join(' '));
         return mots.every(function (m) { return texte.indexOf(m) >= 0; });
       });
       remplir(zone, [visibles.length ? h('ul', { classe: 'recettes' }, visibles.map(function (r) {
         return h('li', {}, h('button', { type: 'button', clic: function () { ouvrirRecette(r); } }, [
-          h('span', { classe: 'recette-titre' }, r.titre),
+          h('span', { classe: 'recette-titre' }, [r.titre, r.favori && etoile(22)]),
           h('span', { classe: 'doux' }, compter(r.ingredients.length, 'ingrédient') + ', ' + compter(r.etapes.length, 'étape'))
         ]));
       })) : h('p', { classe: 'vide' }, !triees.length
         ? 'Aucune recette. Appuie sur « Nouvelle recette » pour écrire la première.'
+        : categorie === FAVORIS && !listes[FAVORIS].length ? 'Aucun favori pour le moment. Ouvre une recette, puis appuie sur « Mettre en favori ».'
         : categorie ? 'Aucune recette ne correspond dans « ' + categorie + ' ».' : 'Aucune recette ne correspond à cette recherche.'),
-      !visibles.length && categorie && h('button', { type: 'button', classe: 'discret', clic: function () { choisir(''); } }, 'Chercher dans toutes les recettes')]);
+      !visibles.length && categorie && listes[categorie].length > 0 && h('button', { type: 'button', classe: 'discret', clic: function () { choisir(''); } }, 'Chercher dans toutes les recettes')]);
     }
     lister();
     return [h('section', {}, [
@@ -756,7 +773,7 @@
         ])
       ]),
       triees.length > 8 && champ,
-      utiles.length > 0 && puces,
+      triees.length > 0 && puces,
       zone
     ])];
   }
@@ -859,7 +876,18 @@
     return [h('section', { classe: 'fiche' }, [
       h('div', { classe: 'entete' }, [
         h('button', { type: 'button', classe: 'discret', clic: function () { aller('recettes'); } }, 'Toutes les recettes'),
-        h('button', { type: 'button', classe: 'discret', clic: function () { aller('edition', r.id); } }, 'Modifier')
+        h('div', { classe: 'entete-actions' }, [
+          h('button', {
+            type: 'button', classe: 'discret favori' + (r.favori ? ' actif' : ''),
+            clic: function () {
+              if (r.favori) { delete r.favori; } else { r.favori = 1; }
+              garder();
+              afficher();
+              dire(r.favori ? 'Ajoutée à tes favoris' : 'Retirée de tes favoris');
+            }
+          }, [etoile(26), r.favori ? 'Retirer des favoris' : 'Mettre en favori']),
+          h('button', { type: 'button', classe: 'discret', clic: function () { aller('edition', r.id); } }, 'Modifier')
+        ])
       ]),
       h('h1', {}, r.titre),
       liens(r),
@@ -909,7 +937,7 @@
     var ingredients = h('textarea', { id: 'e-ingredients', rows: 9, placeholder: '200 g de farine\n3 œufs', valeur: depart.ingredients.join('\n') });
     var etapes = h('textarea', { id: 'e-etapes', rows: 9, placeholder: 'Mélanger la farine et les œufs.\nCuire 20 min à 180 °C.', valeur: depart.etapes.join('\n') });
     // Une nouvelle recette prend d'office la catégorie affichée dans la liste.
-    var choisies = (depart.categories || (!r && categorie ? [categorie] : [])).slice();
+    var choisies = (depart.categories || (!r && CATEGORIES.indexOf(categorie) >= 0 ? [categorie] : [])).slice();
     var puces = h('div', { classe: 'puces categories', role: 'group', 'aria-labelledby': 'e-categories' }, CATEGORIES.map(function (c) {
       var bouton = h('button', {
         type: 'button', 'aria-pressed': choisies.indexOf(c) >= 0 ? 'true' : 'false',
@@ -934,6 +962,7 @@
         cible.ingredients = lignes(ingredients);
         cible.etapes = lignes(etapes);
         cible.categories = choisies;
+        cible.change = Date.now();
         if (!r) { donnees.recettes.push(cible); }
         garder();
         enCours.id = null;
@@ -1003,6 +1032,7 @@
   function garderVideo(r, type, contenu) {
     return surVideos('readwrite', function (v) { return v.put({ type: type || 'video/mp4', contenu: contenu }, r.id); }).then(function () {
       donnees.videos[r.id] = 1;
+      r.change = Date.now();
       garder();
       dire('Vidéo ajoutée à « ' + r.titre + ' »');
     });
@@ -1339,7 +1369,7 @@
         var ajoutees = liste.filter(function (r) { return !donnees.partage.recues[r.id]; });
         ajoutees.forEach(function (r) {
           donnees.partage.recues[r.id] = 1;
-          if (!trouverRecette(r.id)) { donnees.recettes.push(r); }
+          if (!trouverRecette(r.id)) { r.change = Date.now(); donnees.recettes.push(r); }
         });
         var classees = liste.filter(function (r) {
           var locale = trouverRecette(r.id);

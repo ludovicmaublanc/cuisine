@@ -184,6 +184,11 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .categories [aria-pressed="true"] { background: var(--email); color: #fff; }
 .nuit .categories [aria-pressed="true"] { background: var(--email-clair); }
 .combien { margin-left: 8px; font-size: 17px; opacity: .75; font-variant-numeric: tabular-nums; }
+.etoile { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linejoin: round; }
+.categories svg, .favori svg { display: inline; margin-right: 8px; vertical-align: -3px; }
+.favori svg { vertical-align: -5px; }
+.favori.actif .etoile, .recette-titre .etoile, .categories [aria-pressed="true"] .etoile { fill: var(--citron); }
+.recette-titre svg { display: inline; margin-left: 8px; vertical-align: -1px; }
 .champ-categories { margin-bottom: 2px; font-weight: 600; }
 .champ-categories button { font-weight: 400; }
 .entete { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
