@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 14; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 15; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -796,8 +796,7 @@
         h('div', {}, [
           h('p', {}, 'Vise ce code avec l\'appareil photo de ton téléphone pour ouvrir la publication.'),
           h('p', { classe: 'doux' }, r.source.replace(/^https:\/\/(www\.)?/, '')),
-          // Essai sur une seule recette, avant de le proposer partout.
-          r.id === 'ig-DWGpE0FDSOn' && h('button', {
+          /instagram\.com\/(p|reel|tv)\//.test(r.source) && h('button', {
             type: 'button', classe: 'plein', clic: function () { location.href = 'instagram://media?id=' + numeroInstagram(r.source); }
           }, 'Ouvrir dans Instagram')
         ])
