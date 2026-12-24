@@ -1,0 +1,11 @@
+{
+  "name": "Cuisine",
+  "short_name": "Cuisine",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17469e",
+  "theme_color": "#17469e",
+  "icons": [{ "src": "icones/icone-180.png", "sizes": "180x180", "type": "image/png" }]
+}

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Cuisine</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cuisine">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" sizes="152x152" href="icones/icone-152.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icones/icone-180.png">
+<link rel="icon" type="image/png" href="icones/icone-180.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="plaque">
+    <div class="plaque-heure">
+      <div id="heure" role="timer" aria-live="off"></div>
+      <div id="date"></div>
+    </div>
+    <div id="minuteurs"></div>
+    <div id="meteo"></div>
+  </aside>
+  <main>
+    <nav id="onglets" aria-label="Rubriques"></nav>
+    <div id="vue"></div>
+  </main>
+</div>
+<div id="message" role="status"></div>
+<script src="recettes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
