@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 4; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 5; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -891,6 +891,24 @@
 
   /* ---------- Mises à jour ---------- */
 
+  var dernierToucher = 0;
+  document.addEventListener('touchstart', function () { dernierToucher = Date.now(); }, true);
+
+  // Ne jamais interrompre quelqu'un : ni minuteur, ni saisie, ni recette ouverte, ni geste récent.
+  function occupe() {
+    var a = document.activeElement;
+    return donnees.minuteurs.length > 0 || ecran.nom === 'edition' || ecran.nom === 'recette' ||
+      (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || Date.now() - dernierToucher < 20000;
+  }
+
+  function annoncerVersion() {
+    if (donnees.version === VERSION) { return; }
+    var dejaUtilisee = localStorage.getItem(CLE) !== null;
+    donnees.version = VERSION;
+    garder();
+    if (dejaUtilisee) { dire('Appli mise à jour : version ' + VERSION); }
+  }
+
   // Compare la version ouverte à celle en ligne, et recharge la page si elle a changé.
   function chercherMiseAJour(demandee) {
     fetch('app.js', { cache: 'no-cache' }).then(function (r) {
@@ -902,17 +920,15 @@
         if (demandee) { dire('Tu as déjà la dernière version.'); }
         return;
       }
-      var a = document.activeElement;
-      var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
-      // Ne jamais couper un minuteur ni une saisie : la mise à jour attendra.
-      if (donnees.minuteurs.length || saisie || ecran.nom === 'edition') {
-        if (demandee) { dire('Nouvelle version trouvée. Réessaie quand le minuteur sera terminé.'); }
+      if (demandee && donnees.minuteurs.length) {
+        dire('Nouvelle version trouvée. Elle s\'installera quand le minuteur sera terminé.');
         return;
       }
+      if (!demandee && occupe()) { return; }
       // Si l'ancienne version revient malgré tout, ne pas recharger en boucle.
       var essai = 'cuisine-essai-' + r[1];
-      if (!demandee && sessionStorage.getItem(essai)) { return; }
-      sessionStorage.setItem(essai, '1');
+      if (!demandee && Date.now() - (+sessionStorage.getItem(essai) || 0) < 10 * MINUTE) { return; }
+      sessionStorage.setItem(essai, Date.now());
       return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'app.js'].map(function (f) {
         return fetch(f, { cache: 'reload' });
       })).then(function () { location.reload(); });
@@ -925,6 +941,7 @@
     return h('section', {}, [
       h('h2', {}, 'Mise à jour'),
       h('p', {}, 'Version ' + VERSION),
+      h('p', { classe: 'aide' }, 'Les mises à jour arrivent toutes seules quand l\'iPad est connecté au Wi-Fi.'),
       h('button', { type: 'button', classe: 'plein', clic: function () { chercherMiseAJour(true); } }, 'Chercher une mise à jour')
     ]);
   }
@@ -936,10 +953,11 @@
   dessinerMeteo();
   battre();
   chercherMeteo();
+  annoncerVersion();
   chercherMiseAJour();
   setInterval(battre, 250);
   setInterval(chercherMeteo, 20 * MINUTE);
-  setInterval(function () { chercherMiseAJour(); }, 60 * MINUTE);
+  setInterval(function () { chercherMiseAJour(); }, 2 * MINUTE);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) { battre(); chercherMeteo(); chercherMiseAJour(); }
   });
