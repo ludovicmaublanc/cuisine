@@ -180,6 +180,12 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .puces button { margin: 4px; background: var(--surface); }
 
 /* Recettes */
+.categories { margin: 0 -4px 12px; }
+.categories [aria-pressed="true"] { background: var(--email); color: #fff; }
+.nuit .categories [aria-pressed="true"] { background: var(--email-clair); }
+.combien { margin-left: 8px; font-size: 17px; opacity: .75; font-variant-numeric: tabular-nums; }
+.champ-categories { margin-bottom: 2px; font-weight: 600; }
+.champ-categories button { font-weight: 400; }
 .entete { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .entete h2 { margin: 0; }
 .recettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); grid-gap: 10px; }

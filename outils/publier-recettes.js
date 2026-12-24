@@ -1,5 +1,5 @@
 /* Chiffre une liste de recettes pour l'iPad. Usage : CODE=… node outils/publier-recettes.js liste.json
-   Chaque recette : { id, titre, portions, ingredients: [], etapes: [], source, auteur }. */
+   Chaque recette : { id, titre, portions, ingredients: [], etapes: [], categories: [], source, auteur }. */
 'use strict';
 const crypto = require('crypto');
 const fs = require('fs');

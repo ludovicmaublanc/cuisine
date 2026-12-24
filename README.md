@@ -7,5 +7,5 @@ Tableau de bord de cuisine pour un iPad Air de 2013 (iOS 12.5.8, Safari 12) : he
 - Les données restent dans le `localStorage` de l'iPad, sous la clé `cuisine-v1`.
 - À chaque mise à jour, augmenter `VERSION` au début de `app.js` : l'appli ouverte le remarque et se recharge seule, sauf si un minuteur ou une saisie est en cours.
 - `maj.html` : page de secours qui oublie une ancienne version restée bloquée dans le navigateur.
-- Recettes envoyées à l'iPad : `CODE=… node outils/publier-recettes.js liste.json` chiffre la liste dans `recettes-partagees.json`. L'iPad ajoute celles dont l'`id` est nouveau. Ne jamais mettre le code ni la liste en clair dans ce dépôt public.
+- Recettes envoyées à l'iPad : `CODE=… node outils/publier-recettes.js liste.json` chiffre la liste dans `recettes-partagees.json`. L'iPad ajoute celles dont l'`id` est nouveau. Champ facultatif `categories` : une ou plusieurs valeurs de `CATEGORIES` dans `app.js`. Ne jamais mettre le code ni la liste en clair dans ce dépôt public.
 - Météo : Open-Meteo, sans clé. Police : Barlow (licence dans `fonts/`).

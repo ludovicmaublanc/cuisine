@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 8; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 9; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -25,6 +25,13 @@
         return copie;
       });
     }
+    // Les recettes de départ copiées avant la version 9 n'avaient pas de catégorie.
+    d.recettes.forEach(function (r) {
+      if (r.categories) { return; }
+      RECETTES_DEPART.forEach(function (depart) {
+        if (depart.titre === r.titre && depart.categories) { r.categories = depart.categories.slice(); }
+      });
+    });
     d.courses = d.courses || [];
     d.habitudes = d.habitudes || {};
     d.taches = d.taches || [];
@@ -689,7 +696,11 @@
     return donnees.recettes.filter(function (r) { return r.id === id; })[0];
   }
 
+  var CATEGORIES = ['Plats', 'Accompagnements', 'Apéro', 'Desserts', 'Pains', 'Airfryer', 'Cocktails'];
   var recherche = '';
+  var categorie = ''; // vide : toutes les recettes
+
+  function estDans(r, nom) { return !nom || (r.categories || []).indexOf(nom) >= 0; }
 
   function compter(n, mot) { return n + ' ' + mot + (n > 1 ? 's' : ''); }
 
@@ -700,15 +711,26 @@
 
   function vueRecettes() {
     var triees = donnees.recettes.slice().sort(function (a, b) { return a.titre.localeCompare(b.titre, 'fr'); });
+    var utiles = CATEGORIES.filter(function (c) { return triees.some(function (r) { return estDans(r, c); }); });
+    if (utiles.indexOf(categorie) < 0) { categorie = ''; }
     var zone = h('div', {});
+    var puces = h('div', { classe: 'puces categories', role: 'group', 'aria-label': 'Catégories' });
     var champ = h('input', {
       type: 'search', classe: 'chercher', valeur: recherche, autocomplete: 'off', autocorrect: 'off',
       placeholder: 'Chercher un plat ou un ingrédient', 'aria-label': 'Chercher un plat ou un ingrédient'
     });
     champ.addEventListener('input', function () { recherche = champ.value; lister(); });
+    function choisir(nom) { categorie = nom; lister(); }
     function lister() {
+      remplir(puces, [''].concat(utiles).map(function (c) {
+        var nombre = triees.filter(function (r) { return estDans(r, c); }).length;
+        return h('button', {
+          type: 'button', 'aria-pressed': c === categorie ? 'true' : 'false', clic: function () { choisir(c); }
+        }, [c || 'Toutes', h('span', { classe: 'combien' }, nombre)]);
+      }));
       var mots = triees.length > 8 ? simplifier(recherche).split(/\s+/).filter(Boolean) : [];
       var visibles = triees.filter(function (r) {
+        if (!estDans(r, categorie)) { return false; }
         var texte = simplifier(r.titre + ' ' + r.ingredients.join(' '));
         return mots.every(function (m) { return texte.indexOf(m) >= 0; });
       });
@@ -717,9 +739,10 @@
           h('span', { classe: 'recette-titre' }, r.titre),
           h('span', { classe: 'doux' }, compter(r.ingredients.length, 'ingrédient') + ', ' + compter(r.etapes.length, 'étape'))
         ]));
-      })) : h('p', { classe: 'vide' }, triees.length
-        ? 'Aucune recette ne correspond à cette recherche.'
-        : 'Aucune recette. Appuie sur « Nouvelle recette » pour écrire la première.')]);
+      })) : h('p', { classe: 'vide' }, !triees.length
+        ? 'Aucune recette. Appuie sur « Nouvelle recette » pour écrire la première.'
+        : categorie ? 'Aucune recette ne correspond dans « ' + categorie + ' ».' : 'Aucune recette ne correspond à cette recherche.'),
+      !visibles.length && categorie && h('button', { type: 'button', classe: 'discret', clic: function () { choisir(''); } }, 'Chercher dans toutes les recettes')]);
     }
     lister();
     return [h('section', {}, [
@@ -731,6 +754,7 @@
         ])
       ]),
       triees.length > 8 && champ,
+      utiles.length > 0 && puces,
       zone
     ])];
   }
@@ -819,6 +843,19 @@
     var portions = h('input', { type: 'number', id: 'e-portions', min: 1, max: 50, valeur: depart.portions });
     var ingredients = h('textarea', { id: 'e-ingredients', rows: 9, placeholder: '200 g de farine\n3 œufs', valeur: depart.ingredients.join('\n') });
     var etapes = h('textarea', { id: 'e-etapes', rows: 9, placeholder: 'Mélanger la farine et les œufs.\nCuire 20 min à 180 °C.', valeur: depart.etapes.join('\n') });
+    // Une nouvelle recette prend d'office la catégorie affichée dans la liste.
+    var choisies = (depart.categories || (!r && categorie ? [categorie] : [])).slice();
+    var puces = h('div', { classe: 'puces categories', role: 'group', 'aria-labelledby': 'e-categories' }, CATEGORIES.map(function (c) {
+      var bouton = h('button', {
+        type: 'button', 'aria-pressed': choisies.indexOf(c) >= 0 ? 'true' : 'false',
+        clic: function () {
+          var place = choisies.indexOf(c);
+          if (place >= 0) { choisies.splice(place, 1); } else { choisies.push(c); }
+          bouton.setAttribute('aria-pressed', place >= 0 ? 'false' : 'true');
+        }
+      }, c);
+      return bouton;
+    }));
     function lignes(t) { return t.value.split('\n').map(function (l) { return l.trim(); }).filter(Boolean); }
     function retour() { if (r) { ouvrirRecette(r); } else { aller('recettes'); } }
     return [h('form', {
@@ -831,6 +868,7 @@
         cible.portions = Math.max(1, Math.min(50, parseInt(portions.value, 10) || 4));
         cible.ingredients = lignes(ingredients);
         cible.etapes = lignes(etapes);
+        cible.categories = choisies;
         if (!r) { donnees.recettes.push(cible); }
         garder();
         enCours.id = null;
@@ -844,6 +882,7 @@
         h('div', { classe: 'champ grand' }, [h('label', { 'for': 'e-titre' }, 'Nom'), titre]),
         h('div', { classe: 'champ' }, [h('label', { 'for': 'e-portions' }, 'Portions'), portions])
       ]),
+      h('div', { classe: 'champ-categories' }, [h('span', { id: 'e-categories' }, 'Catégories, une ou plusieurs'), puces]),
       h('div', { classe: 'champs' }, [
         h('div', { classe: 'champ' }, [h('label', { 'for': 'e-ingredients' }, 'Ingrédients, un par ligne'), ingredients]),
         h('div', { classe: 'champ' }, [h('label', { 'for': 'e-etapes' }, 'Étapes, une par ligne'), etapes])
@@ -952,22 +991,31 @@
   }
 
   // Ajoute les recettes jamais reçues. Celles modifiées ou supprimées sur l'iPad ne reviennent pas.
+  // Les recettes reçues avant la version 9 n'avaient pas de catégorie : elles la prennent ici.
   function recevoirRecettes(nouveauCode) {
     var code = nouveauCode || donnees.partage.code;
     if (!code) { return Promise.resolve(0); }
     return chercherJson('recettes-partagees.json').then(function (paquet) {
-      if (!nouveauCode && paquet.iv === donnees.partage.lu) { return 0; }
+      // « c: » distingue un envoi déjà lu par une version sans catégories, à relire une fois.
+      var marque = 'c:' + paquet.iv;
+      if (!nouveauCode && marque === donnees.partage.lu) { return 0; }
       return dechiffrer(paquet, code).catch(function () { throw new Error('code'); }).then(function (liste) {
         var ajoutees = liste.filter(function (r) { return !donnees.partage.recues[r.id]; });
         ajoutees.forEach(function (r) {
           donnees.partage.recues[r.id] = 1;
           if (!trouverRecette(r.id)) { donnees.recettes.push(r); }
         });
+        var classees = liste.filter(function (r) {
+          var locale = trouverRecette(r.id);
+          if (!locale || locale.categories || !r.categories) { return false; }
+          locale.categories = r.categories;
+          return true;
+        });
         donnees.partage.code = code;
-        donnees.partage.lu = paquet.iv;
+        donnees.partage.lu = marque;
         garder();
+        if (ecran.nom === 'recettes' && (ajoutees.length || classees.length)) { afficherSiLibre(); }
         if (ajoutees.length) {
-          if (ecran.nom === 'recettes') { afficherSiLibre(); }
           dire(ajoutees.length > 1 ? ajoutees.length + ' nouvelles recettes reçues' : 'Nouvelle recette reçue : ' + ajoutees[0].titre);
         }
         return ajoutees.length;

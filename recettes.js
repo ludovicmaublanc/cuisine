@@ -3,6 +3,7 @@
 var RECETTES_DEPART = [
   {
     titre: 'Crêpes',
+    categories: ['Desserts'],
     portions: 4,
     ingredients: ['250 g de farine', '4 œufs', '500 ml de lait', '50 g de beurre fondu', '1 pincée de sel'],
     etapes: [
@@ -14,6 +15,7 @@ var RECETTES_DEPART = [
   },
   {
     titre: 'Gratin dauphinois',
+    categories: ['Accompagnements'],
     portions: 6,
     ingredients: ['1,2 kg de pommes de terre', '400 ml de crème entière', '400 ml de lait', '1 gousse d\'ail', '20 g de beurre', 'Sel, poivre, muscade'],
     etapes: [
@@ -26,6 +28,7 @@ var RECETTES_DEPART = [
   },
   {
     titre: 'Poulet rôti',
+    categories: ['Plats'],
     portions: 4,
     ingredients: ['1 poulet de 1,5 kg', '1 citron', '4 gousses d\'ail', '30 g de beurre', '3 branches de thym', 'Sel, poivre'],
     etapes: [
@@ -38,6 +41,7 @@ var RECETTES_DEPART = [
   },
   {
     titre: 'Soupe de légumes',
+    categories: ['Plats'],
     portions: 4,
     ingredients: ['3 carottes', '2 poireaux', '2 pommes de terre', '1 oignon', '1 l d\'eau', '1 c. à soupe d\'huile d\'olive', 'Sel, poivre'],
     etapes: [
