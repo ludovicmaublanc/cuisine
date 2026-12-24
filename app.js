@@ -878,7 +878,8 @@
         h('h2', {}, 'Garder l\'écran allumé'),
         h('p', {}, 'Dans les Réglages de l\'iPad, ouvre « Luminosité et affichage », puis « Verrouillage auto », et choisis « Jamais ». Laisse l\'iPad branché.'),
         h('p', { classe: 'aide' }, 'Un minuteur ne sonne que si cette appli est à l\'écran.')
-      ])
+      ]),
+      sectionVersion()
     ];
   }
 
@@ -886,6 +887,44 @@
     jour: vueJour, recettes: vueRecettes, recette: vueRecette,
     edition: vueEdition, courses: vueCourses, reglages: vueReglages
   };
+
+  /* ---------- Mises à jour ---------- */
+
+  var inscription = null;
+
+  // Une nouvelle version s'installe seule, puis la page se recharge (voir controllerchange).
+  function chercherMiseAJour() {
+    if (!inscription) { return Promise.reject(new Error('hors service')); }
+    var recherche = inscription.update();
+    recherche.catch(function () { /* hors ligne : on réessaiera */ });
+    return recherche;
+  }
+
+  function sectionVersion() {
+    var version = h('span', {}, '…');
+    if ('caches' in window) {
+      caches.keys().then(function (noms) {
+        var numeros = noms.filter(function (n) { return n.indexOf('cuisine-') === 0; })
+          .map(function (n) { return +n.slice(8); });
+        version.textContent = numeros.length ? String(Math.min.apply(null, numeros)) : 'inconnue';
+      });
+    } else { version.textContent = 'inconnue'; }
+    return h('section', {}, [
+      h('h2', {}, 'Mise à jour'),
+      h('p', {}, ['Version ', version]),
+      h('button', {
+        type: 'button', classe: 'plein',
+        clic: function () {
+          if (donnees.minuteurs.length) { dire('Un minuteur est en cours. Réessaie quand il sera terminé.'); return; }
+          dire('Recherche…');
+          chercherMiseAJour().then(function () {
+            if (inscription.installing || inscription.waiting) { dire('Nouvelle version trouvée, l\'appli va se recharger.'); }
+            else { dire('Tu as déjà la dernière version.'); }
+          }).catch(function () { dire('Recherche impossible. Vérifie la connexion Wi-Fi, puis réessaie.'); });
+        }
+      }, 'Chercher une mise à jour')
+    ]);
+  }
 
   /* ---------- Démarrage ---------- */
 
@@ -897,7 +936,7 @@
   setInterval(battre, 250);
   setInterval(chercherMeteo, 20 * MINUTE);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) { battre(); chercherMeteo(); }
+    if (!document.hidden) { battre(); chercherMeteo(); chercherMiseAJour(); }
   });
   window.addEventListener('online', chercherMeteo);
 
@@ -917,6 +956,8 @@
       var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
       if (dejaInstallee && !donnees.minuteurs.length && !saisie && ecran.nom !== 'edition') { location.reload(); }
     });
-    navigator.serviceWorker.register('sw.js').catch(function () { /* l'appli marche aussi sans */ });
+    navigator.serviceWorker.register('sw.js').then(function (r) { inscription = r; })
+      .catch(function () { /* l'appli marche aussi sans */ });
+    setInterval(chercherMiseAJour, 60 * MINUTE);
   }
 })();
