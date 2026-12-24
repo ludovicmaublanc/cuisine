@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 13; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 14; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -795,10 +795,29 @@
         dessinerCode(r.source),
         h('div', {}, [
           h('p', {}, 'Vise ce code avec l\'appareil photo de ton téléphone pour ouvrir la publication.'),
-          h('p', { classe: 'doux' }, r.source.replace(/^https:\/\/(www\.)?/, ''))
+          h('p', { classe: 'doux' }, r.source.replace(/^https:\/\/(www\.)?/, '')),
+          // Essai sur une seule recette, avant de le proposer partout.
+          r.id === 'ig-DWGpE0FDSOn' && h('button', {
+            type: 'button', classe: 'plein', clic: function () { location.href = 'instagram://media?id=' + numeroInstagram(r.source); }
+          }, 'Ouvrir dans Instagram')
         ])
       ])
     ]);
+  }
+
+  // Le code d'une publication est son numéro écrit en base 64. Calcul chiffre par chiffre, car il dépasse la précision de JavaScript.
+  function numeroInstagram(source) {
+    var ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    var chiffres = [0]; // unités en premier
+    /\/(?:p|reel|tv)\/([\w-]+)/.exec(source)[1].split('').forEach(function (c) {
+      var retenue = ALPHABET.indexOf(c);
+      for (var i = 0; i < chiffres.length || retenue; i++) {
+        var n = (chiffres[i] || 0) * 64 + retenue;
+        chiffres[i] = n % 10;
+        retenue = Math.floor(n / 10);
+      }
+    });
+    return chiffres.reverse().join('');
   }
 
   function dessinerCode(texte) {
