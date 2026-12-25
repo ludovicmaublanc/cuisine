@@ -5,6 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.50.0';
 
 const ORIGINE = 'https://ludovicmaublanc.github.io';
 const MAX_ATTENTE = 15; // envois en attente à la fois : 15 x 50 Mo tiennent dans le stockage gratuit
+const ATTENTE_TRADUCTION = 10 * 60 * 1000; // l'iPhone traduit la légende après avoir envoyé la vidéo ; ensuite, elle part telle quelle
 const PLACE = /^[A-Za-z0-9_-]{22}$/;
 
 const cle = Deno.env.get('SUPABASE_SECRET_KEYS')
@@ -99,7 +100,8 @@ const ACTIONS: Record<string, (d: any) => Promise<Response>> = {
   async partages(d) {
     if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
     await nettoyer();
-    const partages = verifier(await base.from('partages').select('id, code, legende, auteur, place').neq('code', '').order('cree').limit(20));
+    const partages = verifier(await base.from('partages').select('id, code, legende, originale, auteur, place').neq('code', '')
+      .or('attente.is.null,attente.lt.' + new Date(Date.now() - ATTENTE_TRADUCTION).toISOString()).order('cree').limit(20));
     const agendas = verifier(await base.from('agenda').select('envoi, recu, evenements'));
     return reponse({ partages, agenda: agendas && agendas[0] || null });
   },

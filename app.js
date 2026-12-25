@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 45; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 46; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1143,7 +1143,7 @@
       ]),
       h('h1', {}, r.titre),
       r.aVerifier && h('p', { classe: 'a-verifier' }, [
-        'Fiche remplie automatiquement depuis Instagram : relis le nom, les ingrédients et les étapes. ' +
+        'Fiche remplie ' + (r.traduite ? 'et traduite ' : '') + 'automatiquement depuis Instagram : relis le nom, les ingrédients et les étapes. ' +
           ((r.categories || []).length ? 'Classée dans : ' + r.categories.join(', ') + '.' : 'Aucune catégorie reconnue : choisis-la avec « Modifier ».'),
         h('button', { type: 'button', classe: 'discret', clic: function () { delete r.aVerifier; garder(); afficher(); } }, 'C\'est bon')
       ]),
@@ -1610,16 +1610,36 @@
     garder();
   }
 
-  // Un réel déjà dans l'appli garde sa fiche : seule sa vidéo s'ajoute.
+  function lireLegende(legende) {
+    var r = trier(legende.replace(/’/g, '\''));
+    r.titre = titrePartage(legende, r.titre) || 'Réel à compléter';
+    r.etapes = r.etapes.filter(function (e) { return !/abonne|\blik(?:e|er|ez)\b|follow|n'h[ée]site(?:z)? pas à|en commentaire/i.test(e); });
+    return r;
+  }
+
+  // La fiche est-elle encore exactement celle que donne cette légende ?
+  function jamaisModifiee(fiche, legende) {
+    var r = lireLegende(legende);
+    return r.titre === fiche.titre && r.ingredients.join('\n') === fiche.ingredients.join('\n') && r.etapes.join('\n') === fiche.etapes.join('\n');
+  }
+
+  // Un réel déjà dans l'appli garde sa fiche : seule sa vidéo s'ajoute, sauf si le français remplace la langue d'origine.
   function recettePartagee(p) {
     var connue = donnees.recettes.filter(function (r) {
       return r.id === 'ig-' + p.code || (r.source || '').split('/').indexOf(p.code) >= 0;
     })[0];
-    if (connue) { return connue; }
-    var r = trier(p.legende.replace(/’/g, '\''));
+    if (connue && !(p.originale && jamaisModifiee(connue, p.originale))) { return connue; }
+    var r = lireLegende(p.legende);
+    if (p.originale) { r.traduite = 1; }
+    if (connue) {
+      // La même recette, restée dans sa langue d'origine : le français prend sa place, avec sa vidéo et son étoile.
+      ['titre', 'ingredients', 'etapes', 'portions', 'traduite'].forEach(function (k) { connue[k] = r[k]; });
+      if (!(connue.categories || []).length) { connue.categories = CLASSEMENT.choisir(r); }
+      connue.aVerifier = 1;
+      connue.change = Date.now();
+      return connue;
+    }
     r.id = 'ig-' + p.code;
-    r.titre = titrePartage(p.legende, r.titre) || 'Réel à compléter';
-    r.etapes = r.etapes.filter(function (e) { return !/abonne|\blik(?:e|er|ez)\b|follow|n'h[ée]site(?:z)? pas à|en commentaire/i.test(e); });
     r.categories = CLASSEMENT.choisir(r);
     r.source = 'https://www.instagram.com/reel/' + p.code + '/';
     if (p.auteur) { r.auteur = '@' + p.auteur; }
