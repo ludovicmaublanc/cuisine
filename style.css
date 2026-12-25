@@ -193,7 +193,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .categories [aria-pressed="true"] { background: var(--email); color: var(--sur-email, #fff); }
 .nuit .categories [aria-pressed="true"] { background: var(--email-clair); }
 .tri { flex-wrap: nowrap; }
-.tri button { flex: none; }
+/* La ligne a la même largeur que la recherche. Le menu garde la sienne, pour que rien ne bouge selon la catégorie choisie. */
+.tri button { flex: 1 0 auto; text-align: center; }
+.tri .menu-categories { flex: 0 1 218px; padding: 0 7px; justify-content: center; }
 .menu-categories { position: relative; display: flex; align-items: center; min-width: 0; min-height: 48px; margin: 4px; padding: 0 14px; background: var(--surface); border-radius: 8px; }
 .menu-categories span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-categories svg { flex: none; margin: 0 0 0 8px; }
