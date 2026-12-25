@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 30; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 31; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -115,6 +115,13 @@
   }
 
   function etoile(taille) { return dessin([['M24 5l5.9 12 13.2 1.9-9.6 9.3 2.3 13.2L24 35.2l-11.8 6.2 2.3-13.2-9.6-9.3L18.1 17z', 'etoile']], taille); }
+  function camera(taille) {
+    var s = dessin([['M4 12h28v24H4z', 'camera'], ['M32 21l12-7v20l-12-7z', 'camera']], taille);
+    s.removeAttribute('aria-hidden');
+    s.setAttribute('role', 'img');
+    s.setAttribute('aria-label', 'avec vidéo');
+    return s;
+  }
 
   function croix() { return dessin([['M14 14L34 34M34 14L14 34', 'trait']], 24); }
 
@@ -877,7 +884,7 @@
       });
       remplir(zone, [visibles.length ? h('ul', { classe: 'recettes' }, visibles.map(function (r) {
         return h('li', {}, h('button', { type: 'button', clic: function () { ouvrirRecette(r); } }, [
-          h('span', { classe: 'recette-titre' }, [r.titre, r.favori && etoile(22)]),
+          h('span', { classe: 'recette-titre' }, [r.titre, r.favori && etoile(22), donnees.videos[r.id] && camera(24)]),
           h('span', { classe: 'doux' }, compter(r.ingredients.length, 'ingrédient') + ', ' + compter(r.etapes.length, 'étape'))
         ]));
       })) : h('p', { classe: 'vide' }, !triees.length
