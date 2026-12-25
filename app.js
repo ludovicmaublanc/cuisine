@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 36; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 37; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1078,7 +1078,8 @@
       ]),
       h('h1', {}, r.titre),
       r.aVerifier && h('p', { classe: 'a-verifier' }, [
-        'Fiche remplie automatiquement depuis Instagram : relis le nom, les ingrédients et les étapes.',
+        'Fiche remplie automatiquement depuis Instagram : relis le nom, les ingrédients et les étapes. ' +
+          ((r.categories || []).length ? 'Classée dans : ' + r.categories.join(', ') + '.' : 'Aucune catégorie reconnue : choisis-la avec « Modifier ».'),
         h('button', { type: 'button', classe: 'discret', clic: function () { delete r.aVerifier; garder(); afficher(); } }, 'C\'est bon')
       ]),
       liens(r),
@@ -1524,6 +1525,16 @@
     }).catch(function () { /* nouvel essai au prochain passage */ }).then(function () { partagesEnCours = false; });
   }
 
+  // Les réels reçus avant la version 37 n'avaient pas de catégorie : ils sont classés une seule fois.
+  function classerPartages() {
+    if (donnees.partage.classes) { return; }
+    donnees.partage.classes = 1;
+    donnees.recettes.forEach(function (r) {
+      if (/^ig-/.test(r.id) && !donnees.partage.recues[r.id] && !(r.categories || []).length) { r.categories = CLASSEMENT.choisir(r); }
+    });
+    garder();
+  }
+
   // Un réel déjà dans l'appli garde sa fiche : seule sa vidéo s'ajoute.
   function recettePartagee(p) {
     var connue = donnees.recettes.filter(function (r) {
@@ -1534,7 +1545,7 @@
     r.id = 'ig-' + p.code;
     r.titre = titrePartage(p.legende, r.titre) || 'Réel à compléter';
     r.etapes = r.etapes.filter(function (e) { return !/abonne|\blik(?:e|er|ez)\b|follow|n'h[ée]site(?:z)? pas à|en commentaire/i.test(e); });
-    r.categories = [];
+    r.categories = CLASSEMENT.choisir(r);
     r.source = 'https://www.instagram.com/reel/' + p.code + '/';
     if (p.auteur) { r.auteur = '@' + p.auteur; }
     r.aVerifier = 1;
@@ -1599,13 +1610,20 @@
     return fiche;
   }
 
+  // La catégorie affichée dans la liste sert encore quand rien n'est reconnu.
+  function classer(fiche) {
+    var noms = CLASSEMENT.choisir(fiche);
+    if (noms.length) { fiche.categories = noms; }
+    return fiche;
+  }
+
   function vueColler() {
     var texte = h('textarea', { id: 'c-texte', rows: 12, 'aria-label': 'Texte de la recette' });
     return [h('form', {
       classe: 'edition',
       envoi: function () {
         if (!texte.value.trim()) { dire('Colle d\'abord le texte de la recette.'); texte.focus(); return; }
-        var fiche = trier(texte.value);
+        var fiche = classer(trier(texte.value));
         ecran = { nom: 'edition', brouillon: fiche };
         afficher();
         $('vue').scrollTop = 0;
@@ -1759,7 +1777,7 @@
       }, Promise.resolve()).then(function () {
         finir();
         if (ecran !== ici) { return; }
-        var fiche = trier(recoller(textes.join('\n')));
+        var fiche = classer(trier(recoller(textes.join('\n'))));
         if (!fiche.titre && !fiche.ingredients.length && !fiche.etapes.length) {
           etat.textContent = 'Aucun texte lisible. Reprends la photo de plus près, bien à plat et avec plus de lumière. L\'écriture à la main est rarement lisible.';
           dessiner();
@@ -2151,7 +2169,7 @@
       var essai = 'cuisine-essai-' + r[1];
       if (!demandee && Date.now() - (+sessionStorage.getItem(essai) || 0) < 10 * MINUTE) { return; }
       sessionStorage.setItem(essai, Date.now());
-      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'ingredients.js', 'calories.js', 'app.js'].map(function (f) {
+      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'ingredients.js', 'calories.js', 'classement.js', 'app.js'].map(function (f) {
         return fetch(f, { cache: 'reload' });
       })).then(function () { location.reload(); });
     }).catch(function () {
@@ -2186,6 +2204,7 @@
   setInterval(recevoirEnSilence, 2 * MINUTE);
   setInterval(function () { chercherMiseAJour(); }, 2 * MINUTE);
   setInterval(verifierEnvois, 5000);
+  classerPartages();
   recevoirPartages();
   setInterval(recevoirPartages, MINUTE);
   document.addEventListener('visibilitychange', function () {
