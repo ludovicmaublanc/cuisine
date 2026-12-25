@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 31; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 32; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -884,7 +884,13 @@
       });
       remplir(zone, [visibles.length ? h('ul', { classe: 'recettes' }, visibles.map(function (r) {
         return h('li', {}, h('button', { type: 'button', clic: function () { ouvrirRecette(r); } }, [
-          h('span', { classe: 'recette-titre' }, [r.titre, r.favori && etoile(22), donnees.videos[r.id] && camera(24)]),
+          h('span', { classe: 'recette-titre' }, [
+            // Deux places fixes, étoile puis vidéo : une icône ne prend jamais la place de l'autre.
+            (r.favori || donnees.videos[r.id]) && h('span', { classe: 'reperes' }, [
+              h('span', {}, r.favori && etoile(24)), h('span', {}, donnees.videos[r.id] && camera(26))
+            ]),
+            r.titre
+          ]),
           h('span', { classe: 'doux' }, compter(r.ingredients.length, 'ingrédient') + ', ' + compter(r.etapes.length, 'étape'))
         ]));
       })) : h('p', { classe: 'vide' }, !triees.length
