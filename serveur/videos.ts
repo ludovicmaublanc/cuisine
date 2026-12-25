@@ -95,12 +95,13 @@ const ACTIONS: Record<string, (d: any) => Promise<Response>> = {
     return reponse({ arrivees, expirees: places.filter((p: string) => !valides.includes(p)) });
   },
 
-  // iPad : réels partagés depuis l'iPhone, en attente.
+  // iPad : réels partagés et agenda envoyés par l'iPhone, en attente.
   async partages(d) {
     if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
     await nettoyer();
     const partages = verifier(await base.from('partages').select('id, code, legende, auteur, place').neq('code', '').order('cree').limit(20));
-    return reponse({ partages });
+    const agendas = verifier(await base.from('agenda').select('envoi, recu, evenements'));
+    return reponse({ partages, agenda: agendas && agendas[0] || null });
   },
 
   // iPad : ces réels sont enregistrés.
@@ -108,6 +109,14 @@ const ACTIONS: Record<string, (d: any) => Promise<Response>> = {
     if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
     const ids = (Array.isArray(d.ids) ? d.ids : []).filter((i: unknown) => typeof i === 'string' && /^[0-9a-f-]{36}$/.test(i)).slice(0, 20);
     if (ids.length) verifier(await base.from('partages').delete().in('id', ids));
+    return reponse({ ok: true });
+  },
+
+  // iPad : cet agenda est enregistré. Un envoi plus récent arrivé entre-temps reste en attente.
+  async agendaRecu(d) {
+    if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
+    if (typeof d.envoi !== 'string' || !/^[0-9a-f-]{36}$/.test(d.envoi)) return reponse({ erreur: 'envoi' }, 400);
+    verifier(await base.from('agenda').delete().eq('envoi', d.envoi));
     return reponse({ ok: true });
   },
 

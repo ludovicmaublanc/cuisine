@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 43; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 44; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -42,6 +42,7 @@
     d.habitudes = d.habitudes || {};
     d.taches = d.taches || [];
     d.agenda = d.agenda || [];
+    d.agendaTel = d.agendaTel || null; // { recu, evenements } envoyés par l'iPhone
     d.minuteurs = d.minuteurs || [];
     d.ville = d.ville || null;
     d.meteo = d.meteo || null;
@@ -688,7 +689,11 @@
 
   function vueAgenda() {
     var aujourdhui = jourIso(new Date());
-    var aVenir = donnees.agenda.filter(function (e) { return e.jour >= aujourdhui; }).sort(function (a, b) {
+    var notes = donnees.agenda.filter(function (e) { return e.jour >= aujourdhui; });
+    var duTelephone = (donnees.agendaTel ? donnees.agendaTel.evenements : []).filter(function (e) {
+      return e.jour >= aujourdhui && !notes.some(function (n) { return n.jour === e.jour && simplifier(n.texte) === simplifier(e.texte); });
+    });
+    var aVenir = notes.concat(duTelephone).sort(function (a, b) {
       return (a.jour + (a.heure || '')) < (b.jour + (b.heure || '')) ? -1 : 1;
     });
     var texte = h('input', { type: 'text', placeholder: 'Un rendez-vous', 'aria-label': 'Un rendez-vous', autocomplete: 'off' });
@@ -704,7 +709,8 @@
       lignes.push(h('li', {}, [
         h('span', { classe: 'heure-rdv' }, e.heure ? e.heure.replace(/^0/, '') : ''),
         h('span', { classe: 'texte' }, e.texte),
-        h('button', {
+        // Un événement de l'iPhone se supprime sur l'iPhone.
+        e.id && h('button', {
           type: 'button', classe: 'oter', 'aria-label': 'Supprimer ' + e.texte,
           clic: function () { retirer(donnees.agenda, e, '« ' + e.texte + ' » supprimé'); }
         }, croix())
@@ -723,8 +729,27 @@
           afficher();
         }
       }, [texte, h('button', { type: 'submit' }, 'Ajouter'), jour, heure]),
-      lignes.length ? h('ul', { classe: 'liste rdv' }, lignes) : h('p', { classe: 'vide' }, 'Aucun rendez-vous à venir.')
+      lignes.length ? h('ul', { classe: 'liste rdv' }, lignes) : h('p', { classe: 'vide' }, 'Aucun rendez-vous à venir.'),
+      donnees.agendaTel && h('p', { classe: 'aide' }, 'Agenda de l\'iPhone reçu ' + quandRecu(donnees.agendaTel.recu) + '.')
     ]);
+  }
+
+  function quandRecu(instant) {
+    var d = new Date(instant);
+    var jour = jourIso(d) === jourIso(new Date()) ? 'aujourd\'hui' : 'le ' + d.getDate() + ' ' + MOIS[d.getMonth()];
+    return jour + ' à ' + d.getHours() + ' h ' + deux(d.getMinutes());
+  }
+
+  // L'iPhone n'envoie que ce qui commence après l'envoi : ce qui a déjà commencé dans la journée est gardé.
+  function rangerAgenda(a) {
+    var envoi = new Date(a.recu);
+    var jour = jourIso(envoi);
+    var heure = deux(envoi.getHours()) + ':' + deux(envoi.getMinutes());
+    function meme(x, y) { return x.jour === y.jour && x.heure === y.heure && x.texte === y.texte; }
+    var commences = (donnees.agendaTel ? donnees.agendaTel.evenements : []).filter(function (e) {
+      return e.jour === jour && (!e.heure || e.heure <= heure) && !a.evenements.some(function (x) { return meme(x, e); });
+    });
+    donnees.agendaTel = { recu: a.recu, evenements: commences.concat(a.evenements) };
   }
 
   /* ---------- Écran : courses ---------- */
@@ -1546,6 +1571,8 @@
     partagesEnCours = true;
     cleAcces().then(function (cle) {
       return appeler({ action: 'partages', acces: cle }).then(function (rep) {
+        return recevoirAgenda(rep.agenda, cle).then(function () { return rep; });
+      }).then(function (rep) {
         if (!rep.partages.length) { return; }
         var titres = rep.partages.map(function (p) {
           var r = recettePartagee(p);
@@ -1558,6 +1585,14 @@
         return appeler({ action: 'partagesRecus', acces: cle, ids: rep.partages.map(function (p) { return p.id; }) });
       });
     }).catch(function () { /* nouvel essai au prochain passage */ }).then(function () { partagesEnCours = false; });
+  }
+
+  function recevoirAgenda(a, cle) {
+    if (!a) { return Promise.resolve(); }
+    rangerAgenda(a);
+    garder();
+    if (ecran.nom === 'jour') { afficherSiLibre(); }
+    return appeler({ action: 'agendaRecu', acces: cle, envoi: a.envoi }).catch(function () { /* renvoyé au prochain passage */ });
   }
 
   // Les réels reçus avant la version 37 n'avaient pas de catégorie : ils sont classés une seule fois.
