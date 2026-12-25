@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 28; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 29; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -991,9 +991,26 @@
     return s;
   }
 
+  // Le chiffre va au-dessus des ingrédients, les précisions dessous.
+  function calories(r) {
+    var e = CALORIES.estimer(r.ingredients, r.portions);
+    var noms = e.oublis.slice(0, 4).map(function (o) { return o.charAt(0).toLowerCase() + o.slice(1); }).join(', ') + (e.oublis.length > 4 ? '…' : '');
+    if (e.parPortion === null) {
+      return { note: noms && h('p', { classe: 'calories doux' }, 'Calories non estimées, il manque la quantité de : ' + noms) };
+    }
+    return {
+      chiffre: h('p', { classe: 'calories' }, [
+        h('strong', {}, (e.partiel ? 'Au moins ' : 'Environ ') + String(e.parPortion).replace(/(\d)(\d{3})$/, '$1\u00a0$2') + '\u00a0kcal'), ' par portion'
+      ]),
+      note: h('p', { classe: 'calories doux' }, (noms ? 'Calories non comptées : ' + noms + '. ' : '') +
+        (e.parPortion >= 1200 ? 'Total élevé, vérifie le nombre de portions. ' : '') + 'Estimation d\'après la table Ciqual 2025 de l\'Anses.')
+    };
+  }
+
   function vueRecette() {
     var r = trouverRecette(ecran.id);
     if (!r) { return vueRecettes(); }
+    var kcal = calories(r);
     var lignes = r.ingredients.map(function (i) { return ajuster(i, enCours.portions / r.portions); });
     function portions(delta) {
       return function () { enCours.portions = Math.max(1, Math.min(50, enCours.portions + delta)); afficher(); };
@@ -1023,11 +1040,13 @@
             h('span', {}, enCours.portions + (enCours.portions > 1 ? ' portions' : ' portion')),
             h('button', { type: 'button', clic: portions(1), 'aria-label': 'Une portion de plus' }, '+')
           ]),
+          kcal.chiffre,
           h('ul', {}, lignes.map(function (l) { return h('li', {}, l); })),
           h('button', {
             type: 'button', classe: 'plein large',
             clic: function () { envoyerAuxCourses(r, lignes); }
-          }, 'Ajouter aux courses')
+          }, 'Ajouter aux courses'),
+          kcal.note
         ]),
         h('ol', { classe: 'etapes' }, r.etapes.map(function (e, i) {
           var minutes = dureesDans(e);
@@ -1984,7 +2003,7 @@
       var essai = 'cuisine-essai-' + r[1];
       if (!demandee && Date.now() - (+sessionStorage.getItem(essai) || 0) < 10 * MINUTE) { return; }
       sessionStorage.setItem(essai, Date.now());
-      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'ingredients.js', 'app.js'].map(function (f) {
+      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'ingredients.js', 'calories.js', 'app.js'].map(function (f) {
         return fetch(f, { cache: 'reload' });
       })).then(function () { location.reload(); });
     }).catch(function () {
