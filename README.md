@@ -9,4 +9,5 @@ Tableau de bord de cuisine pour un iPad Air de 2013 (iOS 12.5.8, Safari 12) : he
 - `maj.html` : page de secours qui oublie une ancienne version restée bloquée dans le navigateur.
 - Recettes envoyées à l'iPad : `CODE=… node outils/publier-recettes.js liste.json` chiffre la liste dans `recettes-partagees.json`. L'iPad ajoute celles dont l'`id` est nouveau. Champ facultatif `categories` : une ou plusieurs valeurs de `CATEGORIES` dans `app.js`. Ne jamais mettre le code ni la liste en clair dans ce dépôt public.
 - Vidéo envoyée par le téléphone : l'iPad affiche un QR code qui ouvre `envoi.html` ; la vidéo passe chiffrée par un stockage Supabase privé (projet « Cuisine »), puis en est effacée. Fonction : `serveur/videos.ts`, à redéployer à la main après modification ; ne jamais y mettre de clé.
+- Lire une photo : la lecture du texte se fait sur l'iPad avec Tesseract (`lecture/`, licence Apache 2.0, modèle français compris). Garder `tesseract.js-core` 4.0.4 : les versions suivantes ne tournent pas sur Safari 12. Ces fichiers (5 Mo) ne sont téléchargés qu'à la première photo.
 - Météo : Open-Meteo, sans clé. Police : Barlow (licence dans `fonts/`).

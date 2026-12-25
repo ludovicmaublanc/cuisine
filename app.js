@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 22; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 23; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -530,13 +530,13 @@
   function afficherSiLibre() {
     var a = document.activeElement;
     var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
-    if (!saisie && ecran.nom !== 'edition' && ecran.nom !== 'coller' && ecran.nom !== 'reglages') { afficher(); }
+    if (!saisie && ecran.nom !== 'edition' && ecran.nom !== 'coller' && ecran.nom !== 'photo' && ecran.nom !== 'reglages') { afficher(); }
   }
 
   function afficher() {
     var aFaire = donnees.courses.filter(function (c) { return !c.fait; }).length;
     var rubriques = [['jour', 'Aujourd\'hui'], ['recettes', 'Recettes'], ['courses', 'Courses'], ['reglages', 'Réglages']];
-    var active = ecran.nom === 'recette' || ecran.nom === 'edition' || ecran.nom === 'coller' ? 'recettes' : ecran.nom;
+    var active = ecran.nom === 'recette' || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'photo' ? 'recettes' : ecran.nom;
     remplir($('onglets'), rubriques.map(function (r) {
       return h('button', {
         type: 'button', 'aria-current': r[0] === active ? 'page' : null,
@@ -780,7 +780,8 @@
       h('div', { classe: 'entete' }, [
         h('h2', {}, 'Recettes'),
         h('div', { classe: 'entete-actions' }, [
-          h('button', { type: 'button', classe: 'discret', clic: function () { aller('coller'); } }, 'Coller une recette'),
+          h('button', { type: 'button', classe: 'discret', clic: function () { aller('photo'); } }, 'Lire une photo'),
+          h('button', { type: 'button', classe: 'discret', clic: function () { aller('coller'); } }, 'Coller un texte'),
           h('button', { type: 'button', classe: 'plein', clic: function () { aller('edition'); } }, 'Nouvelle recette')
         ])
       ]),
@@ -983,7 +984,10 @@
       }
     }, [
       h('h2', {}, r ? 'Modifier la recette' : 'Nouvelle recette'),
-      ecran.brouillon && h('p', {}, 'Vérifie la fiche avant de l\'enregistrer : le tri entre ingrédients et étapes est automatique.'),
+      ecran.brouillon && h('p', {}, ecran.photos
+        ? 'Compare avec la photo avant d\'enregistrer. Vérifie surtout les quantités : une fraction comme ½ est souvent mal lue.'
+        : 'Vérifie la fiche avant de l\'enregistrer : le tri entre ingrédients et étapes est automatique.'),
+      ecran.photos && h('div', { classe: 'photos-relecture' }, ecran.photos.map(function (p) { return h('img', { src: p, alt: 'Photo de la recette' }); })),
       h('div', { classe: 'champs' }, [
         h('div', { classe: 'champ grand' }, [h('label', { 'for': 'e-titre' }, 'Nom'), titre]),
         h('div', { classe: 'champ' }, [h('label', { 'for': 'e-portions' }, 'Portions'), portions])
@@ -1348,6 +1352,184 @@
     ])];
   }
 
+  /* ---------- Lire une photo ----------
+     La lecture se fait sur l'iPad (dossier lecture/), sans service extérieur. */
+
+  var PHOTO_MAX = 2000; // points sur le grand côté : au-delà, la lecture ralentit sans être meilleure
+  var PAGES_MAX = 4;
+
+  // Safari 12 ignore le sens de prise de vue, les versions récentes l'appliquent :
+  // on le lit puis on retire le bloc Exif, pour que toutes dessinent la même image.
+  function sensPhoto(tampon) {
+    var v = new DataView(tampon);
+    var entier = { sens: 1, blob: new Blob([tampon]) };
+    if (v.byteLength < 4 || v.getUint16(0) !== 0xffd8) { return entier; }
+    var p = 2;
+    while (p + 4 < v.byteLength && v.getUint8(p) === 0xff && v.getUint8(p + 1) !== 0xda) {
+      var taille = v.getUint16(p + 2) + 2;
+      if (v.getUint8(p + 1) === 0xe1 && p + 20 < v.byteLength && v.getUint32(p + 4) === 0x45786966) {
+        var base = p + 10;
+        var petit = v.getUint16(base) === 0x4949;
+        var ifd = base + v.getUint32(base + 4, petit);
+        var sens = 1;
+        for (var i = 0, n = ifd + 2 < v.byteLength ? v.getUint16(ifd, petit) : 0; i < n && ifd + 14 + i * 12 <= v.byteLength; i++) {
+          if (v.getUint16(ifd + 2 + i * 12, petit) === 0x112) { sens = v.getUint16(ifd + 10 + i * 12, petit); }
+        }
+        return { sens: sens, blob: new Blob([tampon.slice(0, p), tampon.slice(p + taille)], { type: 'image/jpeg' }) };
+      }
+      p += taille;
+    }
+    return entier;
+  }
+
+  function dessinerPhoto(source, l, h0, quarts) {
+    var debout = quarts % 2 === 1;
+    var c = document.createElement('canvas');
+    c.width = debout ? h0 : l;
+    c.height = debout ? l : h0;
+    var x = c.getContext('2d');
+    x.translate(c.width / 2, c.height / 2);
+    x.rotate(quarts * Math.PI / 2);
+    x.drawImage(source, -l / 2, -h0 / 2, l, h0);
+    return c;
+  }
+
+  function ouvrirPhoto(fichier) {
+    return new Promise(function (ok, echec) {
+      var lecteur = new FileReader();
+      lecteur.onload = function () { ok(lecteur.result); };
+      lecteur.onerror = function () { echec(lecteur.error); };
+      lecteur.readAsArrayBuffer(fichier);
+    }).then(function (tampon) {
+      var photo = sensPhoto(tampon);
+      return new Promise(function (ok, echec) {
+        var adresse = URL.createObjectURL(photo.blob);
+        var image = new Image();
+        image.onload = function () {
+          var facteur = Math.min(1, PHOTO_MAX / Math.max(image.naturalWidth, image.naturalHeight));
+          var c = dessinerPhoto(image, Math.round(image.naturalWidth * facteur), Math.round(image.naturalHeight * facteur), { 6: 1, 3: 2, 8: 3 }[photo.sens] || 0);
+          URL.revokeObjectURL(adresse);
+          ok(c);
+        };
+        image.onerror = function () { URL.revokeObjectURL(adresse); echec(new Error('image')); };
+        image.src = adresse;
+      });
+    });
+  }
+
+  function lirePhoto(lecteur, canevas, avancer) {
+    return new Promise(function (ok, echec) {
+      var points = canevas.getContext('2d').getImageData(0, 0, canevas.width, canevas.height).data;
+      var gris = new Uint8Array(canevas.width * canevas.height);
+      for (var i = 0; i < gris.length; i++) { gris[i] = (points[4 * i] * 77 + points[4 * i + 1] * 150 + points[4 * i + 2] * 29) >> 8; }
+      lecteur.onmessage = function (e) {
+        if (e.data.avance !== undefined) { avancer(e.data.avance); }
+        else if (e.data.erreur) { echec(new Error(e.data.erreur)); }
+        else { ok(e.data.texte); }
+      };
+      lecteur.onerror = function () { echec(new Error('lecteur')); };
+      lecteur.postMessage({ gris: gris.buffer, largeur: canevas.width, hauteur: canevas.height }, [gris.buffer]);
+    });
+  }
+
+  // Remet en ordre un texte lu sur une photo : puces mal lues retirées, phrases coupées en fin de ligne recollées.
+  function recoller(texte) {
+    var lignes = [];
+    texte.split('\n').forEach(function (l) {
+      l = l.replace(/^[^#\wà-ÿÀ-Ý½¼¾(«"]+/, '')
+        .replace(/^(?:[Oo0]{1,2}|[eE])\)?\s+(?=[\dA-ZÀ-Ý½¼¾])/, '')
+        .replace(/^[^\sa-zà-ÿ]{0,2}[\]{}\[|£]\s+/, '')
+        .replace(/^\(\d\s+(?=[A-ZÀ-Ý])/, '')
+        .replace(/^\S{1,3}\s+(?=(?:ingr[ée]dients|pr[ée]paration|[ée]tapes)\s*:?$)/i, '')
+        .replace(/^(\d+)(?=[a-zà-ÿ]{5})/, '$1 ')
+        .replace(/ c[,;] ?à /g, ' c. à ')
+        .trim();
+      if (/^\W*[\wà-ÿ]{0,2}\W*$/.test(l)) { return; }
+      if (!lignes.length) { l = l.replace(/^\d{1,2}[.)]\s+/, ''); }
+      var avant = lignes[lignes.length - 1];
+      var entete = TITRE_INGREDIENTS.test(l) || TITRE_ETAPES.test(l);
+      var numero = /^\d{1,2}\s?[.)]\s/;
+      var suite = avant && !entete && !/[.!?:]$/.test(avant) &&
+        (numero.test(avant) ? !numero.test(l) : /^[a-zà-ÿ(]/.test(l) && !QUANTITE.test(l));
+      if (!suite) { lignes.push(l); }
+      else { lignes[lignes.length - 1] = /[a-zà-ÿ]-$/.test(avant) ? avant.slice(0, -1) + l : avant + ' ' + l; }
+    });
+    return lignes.join('\n');
+  }
+
+  function vuePhoto() {
+    var ici = ecran;
+    var pages = [];
+    var lecteur = null;
+    var apercus = h('div', { classe: 'pages' });
+    var etat = h('p', { role: 'status' });
+    var actions = h('div', { classe: 'boutons' });
+    var champ = h('input', { type: 'file', accept: 'image/*', classe: 'hors-ecran', 'aria-hidden': 'true', tabindex: '-1' });
+    champ.addEventListener('change', function () {
+      var fichier = champ.files[0];
+      if (!fichier) { return; }
+      etat.textContent = 'Ouverture de la photo…';
+      ouvrirPhoto(fichier).then(function (c) { pages.push(c); etat.textContent = ''; }).catch(function () {
+        etat.textContent = 'Cette image ne s\'ouvre pas. Essaie avec une autre photo.';
+      }).then(function () { champ.value = ''; dessiner(); });
+    });
+    function finir() { if (lecteur) { lecteur.terminate(); lecteur = null; } }
+    function lire() {
+      lecteur = new Worker('lecture/lecteur.js');
+      dessiner();
+      etat.textContent = 'Préparation de la lecture…';
+      var textes = [];
+      pages.reduce(function (suite, page, i) {
+        return suite.then(function () {
+          return lirePhoto(lecteur, page, function (a) {
+            if (ecran !== ici) { finir(); return; }
+            etat.textContent = 'Lecture en cours : ' + Math.floor((i + a) / pages.length * 100) + ' %';
+          });
+        }).then(function (t) { textes.push(t); });
+      }, Promise.resolve()).then(function () {
+        finir();
+        if (ecran !== ici) { return; }
+        var fiche = trier(recoller(textes.join('\n')));
+        if (!fiche.titre && !fiche.ingredients.length && !fiche.etapes.length) {
+          etat.textContent = 'Aucun texte lisible. Reprends la photo de plus près, bien à plat et avec plus de lumière. L\'écriture à la main est rarement lisible.';
+          dessiner();
+          return;
+        }
+        ecran = { nom: 'edition', brouillon: fiche, photos: pages.map(function (p) { return p.toDataURL('image/jpeg', 0.8); }) };
+        afficher();
+        $('vue').scrollTop = 0;
+      }).catch(function (e) {
+        finir();
+        if (ecran !== ici) { return; }
+        etat.textContent = 'La lecture n\'a pas abouti. Vérifie la connexion Wi-Fi, puis réessaie. (Détail : ' + e.message + ')';
+        dessiner();
+      });
+    }
+    function dessiner() {
+      remplir(apercus, pages.map(function (page, i) {
+        return h('div', { classe: 'page' }, [
+          page,
+          !lecteur && h('div', {}, [
+            h('button', { type: 'button', classe: 'discret', clic: function () { pages[i] = dessinerPhoto(page, page.width, page.height, 1); dessiner(); } }, 'Tourner'),
+            h('button', { type: 'button', classe: 'discret', clic: function () { pages.splice(i, 1); dessiner(); } }, 'Retirer')
+          ])
+        ]);
+      }));
+      function choisir() { champ.click(); }
+      remplir(actions, [
+        !lecteur && pages.length > 0 && h('button', { type: 'button', classe: 'plein', clic: lire }, 'Lire la recette'),
+        !lecteur && pages.length < PAGES_MAX && h('button', { type: 'button', classe: pages.length ? 'discret' : 'plein', clic: choisir }, pages.length ? 'Ajouter une page' : 'Prendre ou choisir une photo'),
+        h('button', { type: 'button', classe: 'discret', clic: function () { finir(); aller('recettes'); } }, 'Abandonner')
+      ]);
+    }
+    dessiner();
+    return [h('section', { classe: 'edition' }, [
+      h('h2', {}, 'Lire une photo'),
+      h('p', {}, 'Photographie une seule page à la fois, bien à plat, de près et sans ombre. Les mots doivent être à l\'endroit.'),
+      apercus, etat, actions, champ
+    ])];
+  }
+
   /* ---------- Recettes envoyées à l'iPad ----------
      recettes-partagees.json est public mais chiffré : seul le code saisi dans les réglages l'ouvre. */
 
@@ -1525,7 +1707,7 @@
 
   var VUES = {
     jour: vueJour, recettes: vueRecettes, recette: vueRecette,
-    edition: vueEdition, coller: vueColler, courses: vueCourses, reglages: vueReglages
+    edition: vueEdition, coller: vueColler, photo: vuePhoto, courses: vueCourses, reglages: vueReglages
   };
 
   /* ---------- Mises à jour ---------- */
@@ -1536,7 +1718,7 @@
   // Ne jamais interrompre quelqu'un : ni minuteur, ni saisie, ni recette ouverte, ni geste récent.
   function occupe() {
     var a = document.activeElement;
-    return donnees.minuteurs.length > 0 || videoOuverte || ajoutVideo || reception || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
+    return donnees.minuteurs.length > 0 || videoOuverte || ajoutVideo || reception || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'photo' || ecran.nom === 'recette' ||
       (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) || Date.now() - dernierToucher < 20000;
   }
 
