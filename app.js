@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 27; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 28; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -33,6 +33,10 @@
       });
     });
     d.courses = d.courses || [];
+    // Avant la version 28, les ingrédients gardaient l'écriture de la recette.
+    d.courses.forEach(function (c) {
+      if (c.recettes && !c.ligne) { c.ligne = c.texte; c.texte = INGREDIENTS.presenter(c.ligne, c.recettes.length); }
+    });
     d.habitudes = d.habitudes || {};
     d.taches = d.taches || [];
     d.agenda = d.agenda || [];
@@ -674,6 +678,7 @@
   /* La liste voyage dans le code lui-même : rien n'est déposé en ligne. Format relu par liste.html. */
 
   // Ajoute les ingrédients d'une recette : ceux qui sont déjà à acheter voient leur quantité augmenter.
+  // « ligne » garde l'écriture de la recette, qui sert aux calculs ; « texte » est ce qu'on affiche.
   // Les lignes changées sont remplacées, jamais modifiées sur place, pour pouvoir annuler.
   function ajouterIngredients(lignes, recette) {
     var bilan = { nouveaux: 0, additionnes: 0 };
@@ -681,12 +686,14 @@
     function fondre(liste, ligne) {
       return liste.some(function (c, i) {
         if (c.fait) { return false; }
-        var somme = INGREDIENTS.additionner(c.texte, ligne);
-        if (!somme && !INGREDIENTS.pareilles(c.texte, ligne)) { return false; }
+        var avant = c.ligne || c.texte;
+        var somme = INGREDIENTS.additionner(avant, ligne);
+        if (!somme && !INGREDIENTS.pareilles(avant, ligne)) { return false; }
         var recettes = c.recettes || [];
+        if (recettes.indexOf(recette) < 0) { recettes = recettes.concat(recette); }
         liste[i] = {
-          id: c.id, texte: somme || c.texte, fait: false,
-          recettes: recettes.indexOf(recette) < 0 ? recettes.concat(recette) : recettes
+          id: c.id, ligne: somme || avant, fait: false, recettes: recettes,
+          texte: somme ? INGREDIENTS.presenter(somme, recettes.length) : c.texte
         };
         return true;
       });
@@ -694,7 +701,7 @@
     donnees.courses = donnees.courses.slice();
     lignes.forEach(function (ligne) {
       if (fondre(donnees.courses, ligne)) { bilan.additionnes++; }
-      else if (!fondre(nouveaux, ligne)) { nouveaux.push({ id: nouvelId(), texte: ligne, fait: false, recettes: [recette] }); }
+      else if (!fondre(nouveaux, ligne)) { nouveaux.push({ id: nouvelId(), ligne: ligne, texte: INGREDIENTS.presenter(ligne, 1), fait: false, recettes: [recette] }); }
     });
     bilan.nouveaux = nouveaux.length;
     donnees.courses = nouveaux.concat(donnees.courses);

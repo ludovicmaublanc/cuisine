@@ -15,8 +15,8 @@ var INGREDIENTS = (function () {
     [/^(?:cl|centilitres?)(?![a-zà-ÿ])\.?\s*/i, 'ml', 10, 'cl'],
     [/^(?:dl|décilitres?)(?![a-zà-ÿ])\.?\s*/i, 'ml', 100, 'dl'],
     [/^(?:l|litres?)(?![a-zà-ÿ])\.?\s*/i, 'ml', 1000, 'l'],
-    [/^(?:c\.|cuill[èe]res?|cuill?\.?|cs\b|c)\s*à\s*(?:soupe|s\.?)(?![a-zà-ÿ])\s*/i, 'soupe', 1, 'c. à soupe'],
-    [/^(?:c\.|cuill[èe]res?|cuill?\.?|c)\s*à\s*(?:café|c\.?)(?![a-zà-ÿ])\s*/i, 'cafe', 1, 'c. à café']
+    [/^(?:c\.|cuill[èe]res?|cuill?\.?|cs\b|c)\s*à\s*(?:soupe|s\.?)(?![a-zà-ÿ])(?:\s+rases?(?=\s))?\s*/i, 'soupe', 1, 'c. à soupe'],
+    [/^(?:c\.|cuill[èe]res?|cuill?\.?|c)\s*à\s*(?:café|c\.?)(?![a-zà-ÿ])(?:\s+rases?(?=\s))?\s*/i, 'cafe', 1, 'c. à café']
   ];
 
   function simplifier(t) {
@@ -45,8 +45,8 @@ var INGREDIENTS = (function () {
       corps = corps.replace(/^(?:gros|petits?) /i, '');
       fin = /,?\s+(?:entiers?|battus?|durs?|mollets?|moyens?|frais|à température ambiante)$/i;
     }
-    else if (/^(?:gousses? d['’]ail|oignons?|échalotes?|cébettes?|carottes?|persil|coriandre)(?![a-zà-ÿ])/i.test(corps)) {
-      fin = /,?\s+(?:finement |grossièrement )?(?:haché|râpé|émincé|pressé|écrasé|ciselé|pelé|épluché)e?s?$/i;
+    else if (/^(?:(?:gousses?|têtes?) d['’]ail|oignons?|échalotes?|cébettes?|carottes?|persil|coriandre)(?![a-zà-ÿ])/i.test(corps)) {
+      fin = /,?\s+(?:finement |grossièrement )?(?:haché|râpé|émincé|pressé|écrasé|ciselé|pelé|épluché|rôti)e?s?$/i;
     }
     while (fin && fin.test(corps)) { corps = corps.replace(fin, ''); }
     return debut + corps;
@@ -59,7 +59,7 @@ var INGREDIENTS = (function () {
 
   // Ligne -> { min, max, famille, unite, taille, nom, cle }, ou null si elle ne peut pas être additionnée.
   function analyser(ligne) {
-    var texte = ligne.replace(/[½¼¾⅓⅔]/g, function (f) { return FRACTIONS[f]; }).trim();
+    var texte = ligne.replace(/[½¼¾⅓⅔]/g, function (f) { return FRACTIONS[f]; }).replace(/\s*\(\s*\d+\s*°C?\s*\)/, '').trim();
     var q = QUANTITE.exec(texte);
     if (!q) { return null; }
     var suite = texte.slice(q[0].length);
@@ -72,7 +72,8 @@ var INGREDIENTS = (function () {
       suite = suite.slice(m[0].length);
       return true;
     });
-    // Une alternative ou une deuxième quantité dans la ligne : l'addition serait fausse.
+    // Une alternative ou un deuxième ingrédient dans la ligne : l'addition serait fausse.
+    if (/\set (?:un|une|du|de la|des)\s/i.test(suite) || /^(?:de )?(?:chaque|bombée|pleine)/i.test(suite)) { return null; }
     if (/\(\s*ou\s/i.test(suite) || /\set demie?(?![a-zà-ÿ])/i.test(suite)) { return null; }
     if (/\d/.test(suite.replace(/\b[TW]\s?\d+/gi, '').replace(/\d+(?:[.,]\d+)?\s*%/g, ''))) { return null; }
     r.nom = epurer(suite);
@@ -98,14 +99,50 @@ var INGREDIENTS = (function () {
     }).join(' ');
   }
 
-  function ecrire(r) {
+  // Avec « fractions », 0,5 s'écrit 1/2, sauf pour les poids et les volumes.
+  var JOLIES = { '0,5': '1/2', '0,25': '1/4', '0,75': '3/4', '0,33': '1/3', '0,67': '2/3' };
+
+  function ecrireQuantite(r, fractions) {
+    if (r.famille === 'g' || r.famille === 'ml') { fractions = false; }
     var min = r.min, max = r.max, unite = r.unite;
     if (r.famille === 'g' || r.famille === 'ml') {
       if (max >= 1000) { unite = r.famille === 'g' ? 'kg' : 'l'; min /= 1000; max /= 1000; }
       else if (r.taille !== 1) { min /= r.taille; max /= r.taille; }
     }
     if (unite !== 'kg' && unite !== 'l') { min = Math.round(min * 100) / 100; max = Math.round(max * 100) / 100; }
-    return (min === max ? '' : nombre(min) + ' à ') + nombre(max) + ' ' + (unite ? unite + ' ' : '') + r.nom;
+    function dit(n) { return fractions && JOLIES[nombre(n)] || nombre(n); }
+    return (min === max ? '' : dit(min) + ' à ') + dit(max) + (unite ? ' ' + unite : '');
+  }
+
+  function ecrire(r) { return ecrireQuantite(r) + ' ' + r.nom; }
+
+  // Mots qui disent comment on compte, pas ce qu'on achète : « 2 gousses d'ail » -> ail, 2 gousses.
+  var CONTENANTS = new RegExp('^((?:(?:petit|gros|bon|beau|bel|grand)(?:s|ne|nes|se|ses|le|les|e|es|x)?\\s+)?(?:' +
+    'c\\.(?:\\s*à\\s*(?:soupe|café))?|cuill[èe]res?(?:\\s+à\\s+(?:soupe|café))?|' +
+    '(?:gousse|sachet|pincée|tranche|boîte|tasse|verre|feuille(?!s? de brick)|branche|brin|tige|botte|bouquet|poignée|boule|tête|trait|bâton|quartier|rondelle|morceau|cube|paquet|pot|brique|portion|dose|goutte|barquette)[sx]?|' +
+    'filets?(?=\\s+(?:généreux\\s+)?(?:d[\'’]huile|de miel|de vinaigre|de citron|de jus|de sirop))(?:\\s+généreux)?|noix(?=\\s+de\\s+(?:beurre|margarine))' +
+    '))\\s+(?:de\\s+|d[\'’])(.+)$', 'i');
+
+  // Pour la liste de courses : « 500 g de farine » -> « Farine (500 g) », suivi de « [2 recettes] » si plusieurs.
+  function presenter(ligne, recettes) {
+    var r = analyser(ligne);
+    var precision = /\(([^()]*)\)\s*$/.exec(ligne);
+    precision = precision ? precision[1] : '';
+    if (r) { precision = /facultati|option/i.test(precision) ? 'facultatif' : ''; }
+    else {
+      // Quantité lisible mais précisée entre parenthèses, comme « 7 g de levure sèche (ou 20 g de fraîche) ».
+      r = precision && analyser(ligne.replace(/\s*\([^()]*\)\s*$/, ''));
+      if (!r) { return ligne; }
+    }
+    var nom = r.nom.replace(/^(?:d['’]|de |du |des )/i, '');
+    // ecrireQuantite attend des grammes ou des millilitres.
+    r.min *= r.taille;
+    r.max *= r.taille;
+    var quantite = ecrireQuantite(r, true);
+    var contenant = r.famille ? null : CONTENANTS.exec(nom);
+    if (contenant) { quantite += ' ' + contenant[1]; nom = contenant[2]; }
+    return nom.charAt(0).toUpperCase() + nom.slice(1) + ' (' + quantite + (precision ? ', ' + precision : '') + ')' +
+      (recettes > 1 ? ' [' + recettes + '\u00a0recettes]' : '');
   }
 
   // Rend la ligne additionnée, ou null si les deux doivent rester séparées.
@@ -132,5 +169,5 @@ var INGREDIENTS = (function () {
     return x !== '' && x === cle(epurer(b));
   }
 
-  return { analyser: analyser, additionner: additionner, pareilles: pareilles };
+  return { analyser: analyser, additionner: additionner, presenter: presenter, pareilles: pareilles };
 })();
