@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 20; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 21; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -529,7 +529,7 @@
 
   function afficherSiLibre() {
     var a = document.activeElement;
-    var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+    var saisie = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
     if (!saisie && ecran.nom !== 'edition' && ecran.nom !== 'coller' && ecran.nom !== 'reglages') { afficher(); }
   }
 
@@ -733,24 +733,31 @@
     listes[DERNIERS] = derniers();
     CATEGORIES.forEach(function (c) { listes[c] = triees.filter(function (r) { return estDans(r, c); }); });
     var zone = h('div', {});
-    var acces = h('div', { classe: 'puces categories acces', role: 'group', 'aria-label': 'Accès rapide' });
-    var puces = h('div', { classe: 'puces categories', role: 'group', 'aria-label': 'Catégories' });
+    var puces = h('div', { classe: 'puces categories tri', role: 'group', 'aria-label': 'Recettes affichées' });
     var champ = h('input', {
       type: 'search', classe: 'chercher', valeur: recherche, autocomplete: 'off', autocorrect: 'off',
       placeholder: 'Chercher un plat ou un ingrédient', 'aria-label': 'Chercher un plat ou un ingrédient'
     });
     champ.addEventListener('input', function () { recherche = champ.value; lister(); });
     function choisir(nom) { categorie = nom; lister(); }
-    function boutons(noms) {
-      return noms.map(function (c) {
-        return h('button', {
-          type: 'button', 'aria-pressed': c === categorie ? 'true' : 'false', clic: function () { choisir(c); }
-        }, [c === FAVORIS && etoile(20), c || 'Toutes', h('span', { classe: 'combien' }, listes[c].length)]);
-      });
+    // Le menu natif de l'iPad, invisible, est posé sur un bouton dessiné comme les autres.
+    function menuCategories() {
+      var choisie = CATEGORIES.indexOf(categorie) >= 0;
+      var menu = h('select', { 'aria-label': 'Catégorie' }, [h('option', { value: '' }, 'Toutes les catégories')].concat(CATEGORIES.map(function (c) {
+        return h('option', { value: c }, c + ' (' + listes[c].length + ')');
+      })));
+      menu.value = choisie ? categorie : '';
+      menu.addEventListener('change', function () { choisir(menu.value); });
+      return h('div', { classe: 'menu-categories' + (choisie ? ' actif' : '') }, [
+        h('span', {}, choisie ? categorie : 'Catégories'), dessin([['M12 18l12 12l12-12', 'trait']], 20), menu
+      ]);
     }
     function lister() {
-      remplir(acces, boutons(['', FAVORIS, DERNIERS]));
-      remplir(puces, boutons(CATEGORIES));
+      remplir(puces, ['', FAVORIS, DERNIERS].map(function (c) {
+        return h('button', {
+          type: 'button', 'aria-pressed': c === categorie ? 'true' : 'false', clic: function () { choisir(c); }
+        }, [c === FAVORIS && etoile(20), c || 'Toutes']);
+      }).concat(menuCategories()));
       var mots = triees.length > 8 ? simplifier(recherche).split(/\s+/).filter(Boolean) : [];
       var visibles = listes[categorie].filter(function (r) {
         var texte = simplifier(r.titre + ' ' + r.ingredients.join(' '));
@@ -778,7 +785,6 @@
         ])
       ]),
       triees.length > 8 && champ,
-      triees.length > 0 && acces,
       triees.length > 0 && puces,
       zone
     ])];
@@ -1531,7 +1537,7 @@
   function occupe() {
     var a = document.activeElement;
     return donnees.minuteurs.length > 0 || videoOuverte || ajoutVideo || reception || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'recette' ||
-      (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) || Date.now() - dernierToucher < 20000;
+      (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) || Date.now() - dernierToucher < 20000;
   }
 
   function annoncerVersion() {
