@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 39; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 40; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -45,6 +45,10 @@
     d.minuteurs = d.minuteurs || [];
     d.ville = d.ville || null;
     d.meteo = d.meteo || null;
+    // Avant la version 40, une seule ville : elle devient le premier favori.
+    d.villes = d.villes || (d.ville ? [d.ville] : []);
+    d.sonnerie = d.sonnerie || 'carillon';
+    d.deplies = d.deplies || {}; // catégories ouvertes dans les réglages
     d.duree = d.duree || [0, 5, 0]; // heures, minutes, secondes
     d.couleur = d.couleur || 'bleu'; // ou 'perso', avec d.teinte
     d.teinte = d.teinte || null;
@@ -181,7 +185,7 @@
     });
   }
 
-  /* ---------- Son : un carillon répété jusqu'à l'arrêt ---------- */
+  /* ---------- Son : une sonnerie répétée jusqu'à l'arrêt ---------- */
 
   var audio = null;
   var prochainCarillon = 0;
@@ -194,21 +198,38 @@
     if (audio.state !== 'running' && audio.resume) { audio.resume(); }
   }
 
-  function carillon() {
+  // Chaque note : départ (s), fréquence (Hz), durée (s), force, forme de l'onde.
+  // Une sonnerie dure moins de 2 s, car elle recommence toutes les 2 s.
+  var SONNERIES = [
+    ['carillon', 'Carillon', [[0, 880, 0.5, 0.9, 'triangle'], [0.22, 1109, 0.5, 0.9, 'triangle'], [0.44, 1319, 0.5, 0.9, 'triangle']]],
+    ['cloche', 'Cloche', [[0, 660, 1.7, 0.45, 'sine'], [0, 1320, 1.1, 0.25, 'sine'], [0, 1822, 0.7, 0.15, 'sine'], [0, 2640, 0.4, 0.1, 'sine']]],
+    ['reveil', 'Réveil', [[0, 2000, 0.09, 0.4, 'square'], [0.13, 2000, 0.09, 0.4, 'square'], [0.26, 2000, 0.09, 0.4, 'square'], [0.39, 2000, 0.09, 0.4, 'square'],
+      [0.9, 2000, 0.09, 0.4, 'square'], [1.03, 2000, 0.09, 0.4, 'square'], [1.16, 2000, 0.09, 0.4, 'square'], [1.29, 2000, 0.09, 0.4, 'square']]],
+    ['melodie', 'Mélodie', [[0, 784, 0.3, 0.7, 'triangle'], [0.18, 988, 0.3, 0.7, 'triangle'], [0.36, 1175, 0.3, 0.7, 'triangle'], [0.54, 1568, 0.45, 0.7, 'triangle'],
+      [0.9, 1175, 0.3, 0.7, 'triangle'], [1.08, 1568, 0.6, 0.7, 'triangle']]],
+    ['coucou', 'Coucou', [[0, 784, 0.3, 0.9, 'sine'], [0.35, 622, 0.5, 0.9, 'sine'], [1, 784, 0.3, 0.9, 'sine'], [1.35, 622, 0.5, 0.9, 'sine']]],
+    ['douce', 'Douce', [[0, 523, 1.2, 0.45, 'sine'], [0.5, 659, 1.2, 0.45, 'sine']]]
+  ];
+
+  function sonnerieChoisie() {
+    return SONNERIES.filter(function (x) { return x[0] === donnees.sonnerie; })[0] || SONNERIES[0];
+  }
+
+  function sonner() {
     if (!audio) { return; }
-    [0, 0.22, 0.44].forEach(function (decalage, i) {
-      var debut = audio.currentTime + decalage;
+    sonnerieChoisie()[2].forEach(function (n) {
+      var debut = audio.currentTime + n[0];
       var osc = audio.createOscillator();
       var volume = audio.createGain();
-      osc.type = 'triangle';
-      osc.frequency.value = [880, 1109, 1319][i];
+      osc.type = n[4];
+      osc.frequency.value = n[1];
       volume.gain.setValueAtTime(0.0001, debut);
-      volume.gain.exponentialRampToValueAtTime(0.9, debut + 0.02);
-      volume.gain.exponentialRampToValueAtTime(0.0001, debut + 0.5);
+      volume.gain.exponentialRampToValueAtTime(n[3], debut + 0.02);
+      volume.gain.exponentialRampToValueAtTime(0.0001, debut + n[2]);
       osc.connect(volume);
       volume.connect(audio.destination);
       osc.start(debut);
-      osc.stop(debut + 0.55);
+      osc.stop(debut + n[2] + 0.05);
     });
   }
 
@@ -340,7 +361,7 @@
     }
     if (sonne && Date.now() >= prochainCarillon) {
       prochainCarillon = Date.now() + 2000;
-      carillon();
+      sonner();
     }
   }
 
@@ -531,7 +552,7 @@
     var zone = $('meteo');
     var m = donnees.meteo;
     if (!donnees.ville) {
-      return remplir(zone, [h('button', { type: 'button', classe: 'choisir-ville', clic: function () { aller('reglages'); } }, 'Choisir ma ville pour la météo')]);
+      return remplir(zone, [h('button', { type: 'button', classe: 'choisir-ville', clic: function () { donnees.deplies.meteo = 1; aller('reglages'); } }, 'Choisir ma ville pour la météo')]);
     }
     if (!m) {
       return remplir(zone, [h('p', { classe: 'meteo-note' }, echec
@@ -1896,35 +1917,50 @@
     });
   }
 
+  // Une fois le code saisi, il n'y a plus rien à régler : cette catégorie disparaît.
   function sectionPartage() {
-    var actif = !!donnees.partage.code;
+    if (donnees.partage.code) { return null; }
     var champ = h('input', { type: 'text', placeholder: 'Code de réception', 'aria-label': 'Code de réception', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'none', spellcheck: 'false' });
-    var nombre = Object.keys(donnees.partage.recues).length;
-    return h('section', {}, [
-      h('h2', {}, 'Recettes envoyées à l\'iPad'),
-      h('p', {}, actif
-        ? 'Réception activée. ' + (nombre ? nombre + (nombre > 1 ? ' recettes reçues.' : ' recette reçue.') : 'Aucune recette reçue pour le moment.')
-        : 'Saisis ton code une seule fois : les recettes préparées pour toi arriveront ensuite toutes seules.'),
-      !actif && h('form', {
-        classe: 'ajout',
-        envoi: function () {
-          var code = champ.value.toLowerCase().replace(/[^a-z0-9]/g, '');
-          if (!code) { champ.focus(); return; }
-          champ.blur();
-          recevoirRecettes(code).then(function (n) {
-            if (ecran.nom === 'reglages') { afficher(); }
-            if (!n) { dire('Réception activée'); }
-          }).catch(function (e) {
-            dire(e.message === 'code' ? 'Ce code ne fonctionne pas. Vérifie chaque caractère.' : 'Réception impossible. Vérifie la connexion Wi-Fi, puis réessaie.');
-          });
-        }
-      }, [champ, h('button', { type: 'submit' }, 'Activer')])
-    ]);
+    return categorieReglages('partage', 'Recettes envoyées à l\'iPad', 'À activer', function () {
+      return [
+        h('p', {}, 'Saisis ton code une seule fois : les recettes préparées pour toi arriveront ensuite toutes seules.'),
+        h('form', {
+          classe: 'ajout',
+          envoi: function () {
+            var code = champ.value.toLowerCase().replace(/[^a-z0-9]/g, '');
+            if (!code) { champ.focus(); return; }
+            champ.blur();
+            recevoirRecettes(code).then(function (n) {
+              if (ecran.nom === 'reglages') { afficher(); }
+              if (!n) { dire('Réception activée'); }
+            }).catch(function (e) {
+              dire(e.message === 'code' ? 'Ce code ne fonctionne pas. Vérifie chaque caractère.' : 'Réception impossible. Vérifie la connexion Wi-Fi, puis réessaie.');
+            });
+          }
+        }, [champ, h('button', { type: 'submit' }, 'Activer')])
+      ];
+    });
   }
 
   function recevoirEnSilence() { recevoirRecettes().catch(function () { /* nouvel essai plus tard */ }); }
 
   /* ---------- Écran : réglages ---------- */
+
+  // Une catégorie repliable. Repliée, elle montre le choix actuel ; l'iPad retient celles laissées ouvertes.
+  function categorieReglages(cle, titre, resume, contenu) {
+    var ouverte = !!donnees.deplies[cle];
+    return h('section', { classe: 'repli' + (ouverte ? ' ouvert' : '') }, [
+      h('h2', {}, h('button', {
+        type: 'button', 'aria-expanded': ouverte ? 'true' : 'false',
+        clic: function () {
+          if (ouverte) { delete donnees.deplies[cle]; } else { donnees.deplies[cle] = 1; }
+          garder();
+          afficher();
+        }
+      }, [h('span', { classe: 'repli-titre' }, titre), h('span', { classe: 'repli-resume' }, resume), dessin([['M12 18l12 12l12-12', 'trait']], 24)])),
+      ouverte && h('div', { classe: 'repli-contenu' }, contenu())
+    ]);
+  }
 
   // Les teintes des couleurs prêtes sont dans style.css, celles du nuancier sont calculées par couleurs.js.
   var COULEURS = [['bleu', 'Bleu', '#17469e'], ['canard', 'Canard', '#0f5a6b'], ['vert', 'Vert', '#1d5c3f'], ['prune', 'Prune', '#6b2a5b'], ['brun', 'Brun', '#6b3f22'], ['ardoise', 'Ardoise', '#3b4654']];
@@ -2045,8 +2081,8 @@
       };
     }
     var perso = donnees.couleur === 'perso';
-    return h('section', {}, [
-      h('h2', {}, 'Couleur de l\'appli'),
+    var nom = perso ? 'Nuancier' : COULEURS.filter(function (c) { return c[0] === donnees.couleur; }).concat([COULEURS[0]])[0][1];
+    return categorieReglages('couleur', 'Couleur de l\'appli', nom, function () { return [
       h('div', { classe: 'couleurs', role: 'radiogroup', 'aria-label': 'Couleur de l\'appli' }, COULEURS.map(function (c) {
         var choisie = c[0] === donnees.couleur;
         return choixRond(c[1], choisie, h('span', { classe: 'pastille', 'data-couleur': c[0] }, coche(choisie)), choisir(c[0]));
@@ -2055,12 +2091,12 @@
           ? { classe: 'pastille', 'data-couleur': 'perso' } : { classe: 'pastille arc-en-ciel' }, coche(perso)), choisir('perso'))
       ])),
       perso && nuancier()
-    ]);
+    ]; });
   }
 
   function sectionEffet() {
-    return h('section', {}, [
-      h('h2', {}, 'Effet'),
+    var nom = EFFETS.filter(function (e) { return e[0] === donnees.effet; }).concat([EFFETS[0]])[0][1];
+    return categorieReglages('effet', 'Effet', nom, function () { return [
       h('div', { classe: 'effets', role: 'radiogroup', 'aria-label': 'Effet' }, EFFETS.map(function (e) {
         var choisi = e[0] === donnees.effet;
         return choixRond(e[1], choisi, h('span', { classe: 'apercu apercu-' + e[0] }, h('span', {}, '12:30')), function () {
@@ -2072,67 +2108,125 @@
         });
       })),
       donnees.effet === 'neon' && h('p', { classe: 'aide' }, 'Le néon garde un fond sombre toute la journée.')
-    ]);
+    ]; });
+  }
+
+  function memeVille(a, b) { return !!a && !!b && a.lat === b.lat && a.lon === b.lon; }
+
+  function sectionMeteo() {
+    var champ = h('input', { type: 'text', placeholder: 'Nom de la ville', 'aria-label': 'Nom de la ville', autocomplete: 'off' });
+    var favorites = h('div', { classe: 'villes' });
+    var resultats = h('div', { classe: 'villes' });
+    var trouvees = [];
+
+    function estFavorite(v) { return donnees.villes.some(function (f) { return memeVille(f, v); }); }
+    function choisir(v) {
+      if (!memeVille(v, donnees.ville)) {
+        donnees.ville = v;
+        donnees.meteo = null;
+        garder();
+        dessinerMeteo();
+        chercherMeteo();
+      }
+      afficher();
+    }
+    function basculer(v) {
+      donnees.villes = estFavorite(v)
+        ? donnees.villes.filter(function (f) { return !memeVille(f, v); })
+        : donnees.villes.concat([v]);
+      garder();
+      lister();
+    }
+    function ligne(v) {
+      var actuelle = memeVille(v, donnees.ville);
+      var favorite = estFavorite(v);
+      return h('div', { classe: 'ville' + (actuelle ? ' actuelle' : '') }, [
+        h('button', { type: 'button', 'aria-pressed': actuelle ? 'true' : 'false', clic: function () { choisir(v); } }, [
+          h('span', { classe: 'texte' }, v.nom), v.lieu && h('span', { classe: 'doux' }, v.lieu),
+          actuelle && dessin([['M10 25l9 9l19-21', 'coche']], 26)
+        ]),
+        h('button', {
+          type: 'button', classe: 'favori' + (favorite ? ' actif' : ''), 'aria-pressed': favorite ? 'true' : 'false',
+          'aria-label': (favorite ? 'Retirer des favoris : ' : 'Mettre en favori : ') + v.nom, clic: function () { basculer(v); }
+        }, etoile(28))
+      ]);
+    }
+    function lister() {
+      // La ville affichée reste dans la liste même sans étoile.
+      var liste = donnees.ville && !estFavorite(donnees.ville) ? [donnees.ville].concat(donnees.villes) : donnees.villes;
+      remplir(favorites, liste.map(ligne));
+      if (trouvees.length) { remplir(resultats, trouvees.map(ligne)); }
+    }
+    function noter(texte) { trouvees = []; remplir(resultats, [h('p', { classe: 'vide' }, texte)]); }
+    function chercher() {
+      var nom = champ.value.trim();
+      if (!nom) { champ.focus(); return; }
+      champ.blur();
+      noter('Recherche…');
+      chercherJson('https://geocoding-api.open-meteo.com/v1/search?count=6&language=fr&format=json&name=' + encodeURIComponent(nom)).then(function (r) {
+        if (!r.results || !r.results.length) { noter('Aucune ville trouvée. Vérifie l\'orthographe.'); return; }
+        trouvees = r.results.map(function (v) {
+          return { nom: v.name, lieu: [v.admin2 || v.admin1, v.country].filter(Boolean).join(', '), lat: v.latitude, lon: v.longitude };
+        });
+        lister();
+      }).catch(function () { noter('Recherche impossible. Vérifie la connexion Wi-Fi, puis réessaie.'); });
+    }
+    lister();
+    return categorieReglages('meteo', 'Météo', donnees.ville ? donnees.ville.nom : 'Aucune ville', function () {
+      return [
+        h('p', {}, donnees.ville ? 'Touche une ville pour afficher sa météo, et l\'étoile pour la garder en favori.' : 'Cherche ta ville pour afficher la météo.'),
+        favorites,
+        h('form', { classe: 'ajout', envoi: chercher }, [champ, h('button', { type: 'submit' }, 'Chercher')]),
+        resultats,
+        h('p', { classe: 'aide' }, 'Données météo : Open-Meteo.com')
+      ];
+    });
+  }
+
+  function sectionNuit() {
+    return categorieReglages('nuit', 'Affichage de nuit', donnees.nuitAuto ? 'De 22 h à 6 h 30' : 'Désactivé', function () {
+      return h('button', {
+        type: 'button', classe: 'cocher', role: 'checkbox', 'aria-checked': donnees.nuitAuto ? 'true' : 'false',
+        clic: function () { donnees.nuitAuto = !donnees.nuitAuto; garder(); appliquerNuit(new Date()); afficher(); }
+      }, [
+        h('span', { classe: 'case' }, donnees.nuitAuto ? dessin([['M10 25l9 9l19-21', 'coche']], 24) : null),
+        h('span', { classe: 'texte' }, 'Assombrir l\'écran de 22 h à 6 h 30')
+      ]);
+    });
+  }
+
+  function sectionSonnerie() {
+    return categorieReglages('sonnerie', 'Sonnerie', sonnerieChoisie()[1], function () {
+      return [
+        h('p', {}, 'Touche une sonnerie pour l\'écouter et la choisir.'),
+        h('div', { classe: 'puces sonneries', role: 'radiogroup', 'aria-label': 'Sonnerie' }, SONNERIES.map(function (x) {
+          var choisie = x === sonnerieChoisie();
+          return h('button', {
+            type: 'button', role: 'radio', 'aria-checked': choisie ? 'true' : 'false', 'aria-pressed': choisie ? 'true' : 'false',
+            clic: function () {
+              donnees.sonnerie = x[0];
+              garder();
+              debloquerSon();
+              sonner();
+              afficher();
+            }
+          }, x[1]);
+        })),
+        h('p', { classe: 'aide' }, 'Si tu n\'entends rien, monte le volume et vérifie le bouton sur le côté de l\'iPad : il peut couper le son. Un minuteur ne sonne que si cette appli est à l\'écran.')
+      ];
+    });
   }
 
   function vueReglages() {
-    var ville = h('input', { type: 'text', placeholder: 'Nom de la ville', 'aria-label': 'Nom de la ville', autocomplete: 'off' });
-    var resultats = h('div', { classe: 'villes' });
-    function chercher() {
-      var nom = ville.value.trim();
-      if (!nom) { ville.focus(); return; }
-      ville.blur();
-      remplir(resultats, [h('p', { classe: 'vide' }, 'Recherche…')]);
-      chercherJson('https://geocoding-api.open-meteo.com/v1/search?count=6&language=fr&format=json&name=' + encodeURIComponent(nom)).then(function (r) {
-        if (!r.results || !r.results.length) {
-          remplir(resultats, [h('p', { classe: 'vide' }, 'Aucune ville trouvée. Vérifie l\'orthographe.')]);
-          return;
-        }
-        remplir(resultats, r.results.map(function (v) {
-          var lieu = [v.admin2 || v.admin1, v.country].filter(Boolean).join(', ');
-          return h('button', {
-            type: 'button',
-            clic: function () {
-              donnees.ville = { nom: v.name, lat: v.latitude, lon: v.longitude };
-              donnees.meteo = null;
-              garder();
-              dessinerMeteo();
-              chercherMeteo();
-              afficher();
-            }
-          }, [h('span', { classe: 'texte' }, v.name), h('span', { classe: 'doux' }, lieu)]);
-        }));
-      }).catch(function () {
-        remplir(resultats, [h('p', { classe: 'vide' }, 'Recherche impossible. Vérifie la connexion Wi-Fi, puis réessaie.')]);
-      });
-    }
     return [
-      h('section', {}, [
-        h('h2', {}, 'Météo'),
-        h('p', {}, donnees.ville ? 'Ville actuelle : ' + donnees.ville.nom + '.' : 'Choisis ta ville pour afficher la météo.'),
-        h('form', { classe: 'ajout', envoi: chercher }, [ville, h('button', { type: 'submit' }, 'Chercher')]),
-        resultats,
-        h('p', { classe: 'aide' }, 'Données météo : Open-Meteo.com')
-      ]),
-      h('section', {}, [
-        h('h2', {}, 'Affichage de nuit'),
-        h('button', {
-          type: 'button', classe: 'cocher', role: 'checkbox', 'aria-checked': donnees.nuitAuto ? 'true' : 'false',
-          clic: function () { donnees.nuitAuto = !donnees.nuitAuto; garder(); appliquerNuit(new Date()); afficher(); }
-        }, [
-          h('span', { classe: 'case' }, donnees.nuitAuto ? dessin([['M10 25l9 9l19-21', 'coche']], 24) : null),
-          h('span', { classe: 'texte' }, 'Assombrir l\'écran de 22 h à 6 h 30')
-        ])
-      ]),
-      h('section', {}, [
-        h('h2', {}, 'Sonnerie'),
-        h('button', { type: 'button', classe: 'plein', clic: function () { debloquerSon(); carillon(); } }, 'Tester la sonnerie'),
-        h('p', { classe: 'aide' }, 'Si tu n\'entends rien, monte le volume et vérifie le bouton sur le côté de l\'iPad : il peut couper le son. Un minuteur ne sonne que si cette appli est à l\'écran.')
-      ]),
+      sectionVersion(),
+      sectionMeteo(),
+      sectionNuit(),
+      sectionSonnerie(),
       sectionCouleur(),
       sectionEffet(),
       sectionPartage(),
-      sectionVersion()
+      h('p', { classe: 'aide sources' }, 'Calories : valeurs de la table Ciqual 2025 de l\'Anses.')
     ];
   }
 
@@ -2191,12 +2285,13 @@
     });
   }
 
+  // Toujours visible, en haut des réglages.
   function sectionVersion() {
-    return h('section', {}, [
-      h('h2', {}, 'Mise à jour'),
-      h('p', {}, 'Version ' + VERSION),
-      h('p', { classe: 'doux' }, 'Calories : valeurs de la table Ciqual 2025 de l\'Anses.'),
-      h('p', { classe: 'aide' }, 'Les mises à jour arrivent toutes seules quand l\'iPad est connecté au Wi-Fi.'),
+    return h('section', { classe: 'version' }, [
+      h('div', {}, [
+        h('p', {}, 'Version ' + VERSION),
+        h('p', { classe: 'aide' }, 'Les mises à jour arrivent toutes seules avec le Wi-Fi.')
+      ]),
       h('button', { type: 'button', classe: 'plein', clic: function () { chercherMiseAJour(true); } }, 'Chercher une mise à jour')
     ]);
   }

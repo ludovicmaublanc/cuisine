@@ -266,13 +266,41 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .boutons { display: flex; margin-top: 18px; }
 .boutons button { margin-right: 18px; }
 .boutons .danger { margin: 0 0 0 auto; }
-.villes button { display: flex; flex-wrap: wrap; align-items: baseline; width: 100%; padding: 10px 14px; margin-top: 6px; background: var(--surface); }
-.villes .texte { flex: none; font-weight: 600; margin-right: 12px; }
+.villes { margin-bottom: 14px; }
+.ville { display: flex; margin-top: 6px; border-radius: 8px; background: var(--fond); }
+.ville button:first-child { display: flex; flex: 1; min-width: 0; align-items: center; padding: 10px 14px; }
+.ville .texte { flex: none; max-width: 60%; font-weight: 600; margin-right: 12px; }
+.ville .doux { flex: 1; min-width: 0; }
+.ville svg { flex: none; }
+.ville button:first-child svg { margin-left: auto; }
+.ville .favori { flex: none; width: 60px; padding: 0; }
+.ville .favori svg { display: block; margin: 0 auto; }
+.ville.actuelle { box-shadow: inset 0 0 0 2px var(--action, var(--email)); }
+
+/* Catégories repliables des réglages */
+#vue > .repli { margin-top: 10px; border-radius: 10px; background: var(--surface); }
+.version { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.version > div { flex: 1; min-width: 0; margin-right: 16px; }
+.version button { flex: none; }
+.version p { font-weight: 600; }
+.version .aide { font-weight: 400; margin: 0; }
+.repli h2 { margin: 0; }
+.repli h2 button { display: flex; align-items: center; width: 100%; min-height: 60px; padding: 8px 18px; }
+.repli-titre { flex: 1; min-width: 0; }
+.repli-resume { flex: none; max-width: 50%; margin: 0 10px; font: 400 19px/1.2 Barlow, sans-serif; color: var(--encre-douce); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repli h2 svg { flex: none; }
+.ouvert h2 svg { transform: rotate(180deg); }
+.repli-contenu { padding: 2px 18px 18px; }
+.repli-contenu > p { max-width: 34em; margin-bottom: 10px; }
+.repli .sonneries button { background: var(--fond); }
+.repli .sonneries [aria-checked="true"] { background: var(--email); color: var(--sur-email, #fff); }
+.nuit .repli .sonneries [aria-checked="true"] { background: var(--email-clair); }
+.sources { margin-top: 18px; }
 #vue section > p { max-width: 34em; margin-bottom: 10px; }
 
 /* Choix de la couleur */
 .couleurs { display: flex; flex-wrap: wrap; margin: 0 -6px; }
-.couleurs button { flex: 0 0 86px; padding: 4px 0; text-align: center; }
+.couleurs button { flex: 0 0 82px; padding: 4px 0; text-align: center; }
 .pastille { display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin: 0 auto 4px; border-radius: 50%; background: var(--email); color: var(--sur-email, #fff); box-shadow: inset 0 0 0 4px var(--email), inset 0 0 0 7px var(--sur-email, #fff); }
 .couleurs [aria-checked="true"] { font-weight: 600; }
 
@@ -349,8 +377,8 @@ html[data-effet="verre"] .nuit {
 [data-effet="verre"] .roulettes { box-shadow: 0 8px 22px var(--ombre); }
 [data-effet="verre"] .roulettes::before { background: var(--surface); border-radius: 22px; }
 [data-effet="verre"] input, [data-effet="verre"] textarea { border-radius: 16px; }
-[data-effet="verre"] .recettes button { border-radius: 22px; border: 1px solid var(--bord); }
-[data-effet="verre"] .puces button, [data-effet="verre"] .menu-categories, [data-effet="verre"] .portions button, [data-effet="verre"] .villes button { border: 1px solid var(--bord); }
+[data-effet="verre"] .recettes button, [data-effet="verre"] #vue > .repli { border-radius: 22px; border: 1px solid var(--bord); }
+[data-effet="verre"] .puces button, [data-effet="verre"] .menu-categories, [data-effet="verre"] .portions button, [data-effet="verre"] .ville { border: 1px solid var(--bord); }
 [data-effet="verre"] #message { border-radius: 26px; }
 
 /* ---------- Effet relief : des touches qui s'enfoncent ---------- */
@@ -362,7 +390,7 @@ html[data-effet="relief"] .nuit { --tranche: rgba(0,0,0,.6); --tranche-forte: rg
   box-shadow: inset 0 1px 0 var(--reflet), inset 0 -4px 0 var(--tranche-forte); padding-bottom: 4px;
 }
 [data-effet="relief"] .demarrer { box-shadow: 0 7px 0 var(--tranche), inset 0 2px 0 var(--reflet), inset 0 -7px 0 var(--tranche-forte); padding-bottom: 7px; }
-[data-effet="relief"] .recettes button, [data-effet="relief"] .puces button, [data-effet="relief"] .menu-categories, [data-effet="relief"] .portions button, [data-effet="relief"] .villes button, [data-effet="relief"] .etape-minuteurs button { box-shadow: inset 0 -4px 0 var(--tranche); }
+[data-effet="relief"] .recettes button, [data-effet="relief"] #vue > .repli, [data-effet="relief"] .puces button, [data-effet="relief"] .menu-categories, [data-effet="relief"] .portions button, [data-effet="relief"] .ville, [data-effet="relief"] .etape-minuteurs button { box-shadow: inset 0 -4px 0 var(--tranche); }
 [data-effet="relief"] .roulettes, [data-effet="relief"] input, [data-effet="relief"] textarea { box-shadow: inset 0 3px 5px var(--tranche); }
 [data-effet="relief"] button:active { opacity: 1; transform: translateY(3px); }
 
@@ -374,7 +402,7 @@ html[data-effet="relief"] .nuit { --tranche: rgba(0,0,0,.6); --tranche-forte: rg
 [data-effet="neon"] .roulettes, [data-effet="neon"] .demarrer { border: 2px solid var(--action); box-shadow: 0 0 14px var(--email-clair), 0 0 4px var(--action); }
 [data-effet="neon"] .demarrer { background: none; }
 [data-effet="neon"] #onglets button[aria-current], [data-effet="neon"] .plein, [data-effet="neon"] .ajout button, [data-effet="neon"] .categories [aria-pressed="true"], [data-effet="neon"] .menu-categories.actif { background: var(--surface); border: 2px solid var(--action); box-shadow: 0 0 10px var(--email-clair); }
-[data-effet="neon"] .recettes button, [data-effet="neon"] .menu-categories, [data-effet="neon"] .portions button, [data-effet="neon"] input, [data-effet="neon"] textarea { border: 1px solid var(--action); }
+[data-effet="neon"] .recettes button, [data-effet="neon"] #vue > .repli, [data-effet="neon"] .menu-categories, [data-effet="neon"] .portions button, [data-effet="neon"] input, [data-effet="neon"] textarea { border: 1px solid var(--action); }
 [data-effet="neon"] .minuteur { background: var(--email); border: 1px solid var(--action); }
 
 /* Un minuteur qui sonne reste rouge, quel que soit l'effet */
