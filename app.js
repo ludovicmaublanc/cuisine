@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 26; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 27; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -143,12 +143,12 @@
 
   var finMessage = null;
 
-  function dire(texte, annuler) {
+  function dire(texte, annuler, libelle) {
     var zone = $('message');
     clearTimeout(finMessage);
     remplir(zone, [
       h('span', {}, texte),
-      annuler && h('button', { type: 'button', clic: function () { zone.className = ''; annuler(); } }, 'Annuler')
+      annuler && h('button', { type: 'button', clic: function () { zone.className = ''; annuler(); } }, libelle || 'Annuler')
     ]);
     zone.className = 'visible';
     finMessage = setTimeout(function () { zone.className = ''; }, annuler ? 7000 : 3500);
@@ -673,6 +673,50 @@
 
   /* La liste voyage dans le code lui-même : rien n'est déposé en ligne. Format relu par liste.html. */
 
+  // Ajoute les ingrédients d'une recette : ceux qui sont déjà à acheter voient leur quantité augmenter.
+  // Les lignes changées sont remplacées, jamais modifiées sur place, pour pouvoir annuler.
+  function ajouterIngredients(lignes, recette) {
+    var bilan = { nouveaux: 0, additionnes: 0 };
+    var nouveaux = [];
+    function fondre(liste, ligne) {
+      return liste.some(function (c, i) {
+        if (c.fait) { return false; }
+        var somme = INGREDIENTS.additionner(c.texte, ligne);
+        if (!somme && !INGREDIENTS.pareilles(c.texte, ligne)) { return false; }
+        var recettes = c.recettes || [];
+        liste[i] = {
+          id: c.id, texte: somme || c.texte, fait: false,
+          recettes: recettes.indexOf(recette) < 0 ? recettes.concat(recette) : recettes
+        };
+        return true;
+      });
+    }
+    donnees.courses = donnees.courses.slice();
+    lignes.forEach(function (ligne) {
+      if (fondre(donnees.courses, ligne)) { bilan.additionnes++; }
+      else if (!fondre(nouveaux, ligne)) { nouveaux.push({ id: nouvelId(), texte: ligne, fait: false, recettes: [recette] }); }
+    });
+    bilan.nouveaux = nouveaux.length;
+    donnees.courses = nouveaux.concat(donnees.courses);
+    return bilan;
+  }
+
+  function envoyerAuxCourses(r, lignes, encore) {
+    var dejaLa = donnees.courses.some(function (c) { return !c.fait && (c.recettes || []).indexOf(r.id) >= 0; });
+    if (dejaLa && !encore) {
+      dire('Cette recette est déjà dans ta liste de courses.', function () { envoyerAuxCourses(r, lignes, true); }, 'L\'ajouter encore');
+      return;
+    }
+    var avant = donnees.courses;
+    var bilan = ajouterIngredients(lignes, r.id);
+    garder();
+    afficher();
+    var phrases = [];
+    if (bilan.nouveaux) { phrases.push(bilan.nouveaux + (bilan.nouveaux > 1 ? ' ingrédients ajoutés' : ' ingrédient ajouté')); }
+    if (bilan.additionnes) { phrases.push(bilan.additionnes + (bilan.additionnes > 1 ? ' regroupés' : ' regroupé') + ' avec la liste'); }
+    dire(phrases.join(', ') || 'Rien à ajouter', function () { donnees.courses = avant; garder(); afficher(); });
+  }
+
   var codeListe = null; // { page, id, contenu } quand le code est affiché
   var ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ$*+-./:';
   var OCTETS_PAR_CODE = 850; // au-delà, les points deviennent trop fins pour être visés facilement
@@ -975,16 +1019,7 @@
           h('ul', {}, lignes.map(function (l) { return h('li', {}, l); })),
           h('button', {
             type: 'button', classe: 'plein large',
-            clic: function () {
-              var avant = donnees.courses.slice();
-              var n = lignes.slice().reverse().filter(ajouterCourse).length;
-              garder();
-              afficher();
-              if (!n) { dire('Ces ingrédients sont déjà dans la liste de courses.'); return; }
-              dire(n + (n > 1 ? ' ingrédients ajoutés' : ' ingrédient ajouté') + ' aux courses', function () {
-                donnees.courses = avant; garder(); afficher();
-              });
-            }
+            clic: function () { envoyerAuxCourses(r, lignes); }
           }, 'Ajouter aux courses')
         ]),
         h('ol', { classe: 'etapes' }, r.etapes.map(function (e, i) {
@@ -1942,7 +1977,7 @@
       var essai = 'cuisine-essai-' + r[1];
       if (!demandee && Date.now() - (+sessionStorage.getItem(essai) || 0) < 10 * MINUTE) { return; }
       sessionStorage.setItem(essai, Date.now());
-      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'app.js'].map(function (f) {
+      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'ingredients.js', 'app.js'].map(function (f) {
         return fetch(f, { cache: 'reload' });
       })).then(function () { location.reload(); });
     }).catch(function () {

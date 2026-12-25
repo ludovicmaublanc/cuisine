@@ -4,7 +4,7 @@
 var CACHE = 'cuisine-hors-ligne';
 var ATTENTE = 4000; // au-delà, afficher la copie gardée sur l'iPad
 var FICHIERS = [
-  './', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'app.js', 'manifest.json', 'liste.html',
+  './', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'ingredients.js', 'app.js', 'manifest.json', 'liste.html',
   'fonts/barlow-latin-400-normal.woff2',
   'fonts/barlow-latin-600-normal.woff2',
   'fonts/barlow-condensed-latin-600-normal.woff2',
