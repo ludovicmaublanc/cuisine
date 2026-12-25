@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 29; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 30; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -36,6 +36,8 @@
     // Avant la version 28, les ingrédients gardaient l'écriture de la recette.
     d.courses.forEach(function (c) {
       if (c.recettes && !c.ligne) { c.ligne = c.texte; c.texte = INGREDIENTS.presenter(c.ligne, c.recettes.length); }
+      // Avant la version 30, le nombre d'œufs n'était pas écrit à côté des grammes.
+      else if (c.ligne && INGREDIENTS.avecOeufs(c.ligne) !== c.ligne) { c.texte = INGREDIENTS.presenter(c.ligne, c.recettes.length); }
     });
     d.habitudes = d.habitudes || {};
     d.taches = d.taches || [];
@@ -912,6 +914,12 @@
   // Adapte les quantités : la première, la fin d'un intervalle (« 200 à 250 g ») et les variantes (« ou 20 g »).
   function ajuster(ligne, facteur) {
     if (facteur === 1) { return ligne; }
+    // « 350 g de blancs d'œufs (environ 9) », « 3 œufs (150 g) » : la précision suit aussi les portions.
+    if (/(?:œ|oe)uf/i.test(ligne)) {
+      ligne = ligne.replace(/\((environ )?(\d+)( g)?\)/, function (tout, environ, n, g) {
+        return '(' + (environ || '') + (g ? quantite(n * facteur, g) + g : INGREDIENTS.enOeufs(n * facteur)) + ')';
+      });
+    }
     return ligne.replace(/(^| à (?=\d+(?:[.,]\d+)?(?!\s*%|[.,]?\d))|\b(?:ou|et) (?=\d+(?:[.,]\d+)? ?(?:kg|g|ml|cl|dl|l|c\.)(?![a-zà-ÿ])))(\d+(?:[.,]\d+)?)(?:\/(\d+)(?=\s))?/gi, function (tout, avant, nombre, diviseur, place) {
       return avant + quantite(parseFloat(nombre.replace(',', '.')) / (diviseur || 1) * facteur, ligne.slice(place + tout.length));
     });
@@ -1041,7 +1049,7 @@
             h('button', { type: 'button', clic: portions(1), 'aria-label': 'Une portion de plus' }, '+')
           ]),
           kcal.chiffre,
-          h('ul', {}, lignes.map(function (l) { return h('li', {}, l); })),
+          h('ul', {}, lignes.map(function (l) { return h('li', {}, INGREDIENTS.avecOeufs(l)); })),
           h('button', {
             type: 'button', classe: 'plein large',
             clic: function () { envoyerAuxCourses(r, lignes); }

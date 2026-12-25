@@ -127,7 +127,7 @@ var CALORIES = (function () {
 
     // Œufs, laitages, fromages
     [/jaunes?\b.*oeuf/, 307, 22002, 1, 18],
-    [/blancs?\b.*oeuf|aquafaba/, 48.1, 22001, 1, 32],
+    [/blancs?\b.*oeuf|aquafaba/, 48.1, 22001, 1, 35],
     [/oeuf/, 134, 22010, 1, 50],
     [/fromage blanc.*0 ?%/, 48.4, 19644, 1.05],
     [/fromage blanc/, 75.7, 19646, 1.05],

@@ -123,6 +123,32 @@ var INGREDIENTS = (function () {
     'filets?(?=\\s+(?:généreux\\s+)?(?:d[\'’]huile|de miel|de vinaigre|de citron|de jus|de sirop))(?:\\s+généreux)?|noix(?=\\s+de\\s+(?:beurre|margarine))' +
     '))\\s+(?:de\\s+|d[\'’])(.+)$', 'i');
 
+  // Poids moyens sans coquille, en grammes : un blanc, un jaune, un œuf entier. calories.js utilise les mêmes.
+  var POIDS_OEUF = { blanc: 35, jaune: 18, entier: 50 };
+
+  function enOeufs(n) { return nombre(n >= 3 ? Math.round(n) : Math.round(n * 2) / 2).replace(/^0,5$/, '1/2'); }
+
+  // « 160 g de jaunes d'œufs » -> « environ 9 ». Rien si ce ne sont pas des œufs de poule pesés en grammes.
+  function compterOeufs(r) {
+    if (!r || r.famille !== 'g') { return ''; }
+    var m = /^(?:de |d['’])?(?:(blanc|jaune)s? d['’])?(?:œ|oe)ufs?(?! (?:de|en|au|à la)(?![a-zà-ÿ]))(?![a-zà-ÿ])/i.exec(r.nom);
+    if (!m) { return ''; }
+    var poids = POIDS_OEUF[(m[1] || 'entier').toLowerCase()];
+    var min = r.min * r.taille / poids, max = r.max * r.taille / poids;
+    if (max < .4) { return ''; }
+    min = enOeufs(Math.max(min, .5));
+    max = enOeufs(Math.max(max, .5));
+    return 'environ ' + (min === max ? '' : min + ' à ') + max;
+  }
+
+  // Pour la fiche recette : « 160 g de jaunes d'œufs (pâte) » -> « 160 g de jaunes d'œufs (environ 9, pâte) ».
+  function avecOeufs(ligne) {
+    var n = compterOeufs(analyser(ligne));
+    if (!n) { return ligne; }
+    var note = /^(.*)\(([^()]*)\)\s*$/.exec(ligne);
+    return note ? note[1] + '(' + n + ', ' + note[2] + ')' : ligne + ' (' + n + ')';
+  }
+
   // Pour la liste de courses : « 500 g de farine » -> « Farine (500 g) », suivi de « [2 recettes] » si plusieurs.
   function presenter(ligne, recettes) {
     var r = analyser(ligne);
@@ -134,6 +160,8 @@ var INGREDIENTS = (function () {
       r = precision && analyser(ligne.replace(/\s*\([^()]*\)\s*$/, ''));
       if (!r) { return ligne; }
     }
+    var oeufs = precision && !/facultatif/.test(precision) ? '' : compterOeufs(r);
+    if (oeufs) { precision = oeufs + (precision ? ', ' + precision : ''); }
     var nom = r.nom.replace(/^(?:d['’]|de |du |des )/i, '');
     // ecrireQuantite attend des grammes ou des millilitres.
     r.min *= r.taille;
@@ -169,5 +197,5 @@ var INGREDIENTS = (function () {
     return x !== '' && x === cle(epurer(b));
   }
 
-  return { analyser: analyser, additionner: additionner, presenter: presenter, pareilles: pareilles };
+  return { analyser: analyser, additionner: additionner, presenter: presenter, avecOeufs: avecOeufs, enOeufs: enOeufs, pareilles: pareilles };
 })();
