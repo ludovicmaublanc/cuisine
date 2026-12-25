@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 25; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 26; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -671,6 +671,54 @@
     return true;
   }
 
+  /* La liste voyage dans le code lui-même : rien n'est déposé en ligne. Format relu par liste.html. */
+
+  var codeListe = null; // { page, id, contenu } quand le code est affiché
+  var ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ$*+-./:';
+  var OCTETS_PAR_CODE = 850; // au-delà, les points deviennent trop fins pour être visés facilement
+
+  function enOctets(texte) { return unescape(encodeURIComponent(texte)); }
+
+  // Deux octets deviennent trois signes de l'alphabet (43 au cube dépasse 65 536).
+  function coder(texte) {
+    var o = enOctets(texte);
+    var sortie = '';
+    if (o.length % 2) { o += '\u0000'; }
+    for (var i = 0; i < o.length; i += 2) {
+      var n = o.charCodeAt(i) * 256 + o.charCodeAt(i + 1);
+      sortie += ALPHABET.charAt(Math.floor(n / 1849)) + ALPHABET.charAt(Math.floor(n / 43) % 43) + ALPHABET.charAt(n % 43);
+    }
+    return sortie;
+  }
+
+  function panneauListe() {
+    var articles = donnees.courses.filter(function (c) { return !c.fait; }).map(function (c) { return c.texte.replace(/\s+/g, ' ').slice(0, 200); });
+    var contenu = articles.join('\n');
+    if (codeListe.contenu !== contenu) { codeListe = { page: 0, id: nouvelId(), contenu: contenu }; }
+    var pages = [[]];
+    var taille = 0;
+    articles.forEach(function (a) {
+      var t = enOctets(a).length + 1;
+      if (taille && taille + t > OCTETS_PAR_CODE) { pages.push([]); taille = 0; }
+      pages[pages.length - 1].push(a);
+      taille += t;
+    });
+    var n = codeListe.page;
+    var adresse = location.href.replace(/[?#].*$/, '').replace(/[^\/]*$/, '') + 'liste.html#';
+    return h('div', { classe: 'publication envoi-liste' }, [
+      dessinerCode(adresse, coder(['1', codeListe.id, n + 1, pages.length].concat(pages[n]).join('\n'))),
+      h('div', {}, [
+        h('p', {}, 'Vise ce code avec l\'appareil photo de ton téléphone, puis touche le lien qui apparaît.'),
+        pages.length > 1 && h('p', {}, 'Code ' + (n + 1) + ' sur ' + pages.length + ' : ta liste est longue, vise-les tous.'),
+        pages.length > 1 && h('button', {
+          type: 'button', classe: 'plein',
+          clic: function () { codeListe.page = (n + 1) % pages.length; afficher(); }
+        }, n + 1 < pages.length ? 'Code suivant' : 'Premier code'),
+        h('p', { classe: 'doux' }, 'Ce que tu coches sur le téléphone ne se coche pas ici.')
+      ])
+    ]);
+  }
+
   function vueCourses() {
     var habituels = Object.keys(donnees.habitudes).filter(function (t) {
       return donnees.habitudes[t] >= 2 && !dansLesCourses(t);
@@ -681,8 +729,17 @@
       garder();
       afficher();
     }
+    var aAcheter = donnees.courses.some(function (c) { return !c.fait; });
+    if (!aAcheter) { codeListe = null; }
     return [h('section', {}, [
-      h('h2', {}, 'Liste de courses'),
+      h('div', { classe: 'entete' }, [
+        h('h2', {}, 'Liste de courses'),
+        aAcheter && h('button', {
+          type: 'button', classe: 'plein', 'aria-expanded': codeListe ? 'true' : 'false',
+          clic: function () { codeListe = codeListe ? null : { page: 0 }; afficher(); }
+        }, codeListe ? 'Masquer le code' : 'Envoyer sur mon téléphone')
+      ]),
+      codeListe && panneauListe(),
       champAjout('Un article à acheter', noter),
       habituels.length > 0 && h('div', { classe: 'habituels' }, [
         h('span', {}, 'Souvent achetés'),
@@ -865,10 +922,12 @@
     return chiffres.reverse().join('');
   }
 
-  function dessinerCode(texte) {
+  // « dense » : suite facultative écrite en majuscules et chiffres, que le code range plus serré.
+  function dessinerCode(texte, dense) {
     if (typeof qrcode === 'undefined') { return null; }
-    var code = qrcode(0, 'M');
+    var code = qrcode(0, dense ? 'L' : 'M');
     code.addData(texte);
+    if (dense) { code.addData(dense, 'Alphanumeric'); }
     code.make();
     var n = code.getModuleCount();
     var trace = '';
@@ -1849,7 +1908,7 @@
   // Ne jamais interrompre quelqu'un : ni minuteur, ni saisie, ni recette ouverte, ni geste récent.
   function occupe() {
     var a = document.activeElement;
-    return donnees.minuteurs.length > 0 || videoOuverte || ajoutVideo || reception || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'photo' || ecran.nom === 'recette' ||
+    return donnees.minuteurs.length > 0 || codeListe || videoOuverte || ajoutVideo || reception || ecran.nom === 'edition' || ecran.nom === 'coller' || ecran.nom === 'photo' || ecran.nom === 'recette' ||
       (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) || Date.now() - dernierToucher < 20000;
   }
 

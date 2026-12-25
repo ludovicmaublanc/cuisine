@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Liste de courses</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<link rel="icon" type="image/png" href="icones/icone-180.png">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<style>
+@font-face { font-family: Barlow; font-weight: 400; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+:root { --email: #17469e; --fond: #e6edef; --surface: #fff; --encre: #14233f; --douce: #4d5c75; --joint: #c3d0d5; --action: #17469e; }
+@media (prefers-color-scheme: dark) {
+  :root { --email: #23509f; --fond: #050b18; --surface: #0e1a30; --encre: #dbe3f2; --douce: #94a3bd; --joint: #25365a; --action: #9bb8f0; }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: var(--fond); color: var(--encre); font: 400 20px/1.35 Barlow, sans-serif; -webkit-text-size-adjust: 100%; }
+header { position: sticky; top: 0; z-index: 1; padding: 16px 20px; padding-top: calc(16px + env(safe-area-inset-top)); background: var(--email); color: #fff; }
+h1 { font: 600 32px/1.1 "Barlow Condensed", sans-serif; margin: 0; }
+header p { margin: 4px 0 0; }
+main { max-width: 600px; margin: 0 auto; padding: 12px 20px calc(110px + env(safe-area-inset-bottom)); }
+ul { list-style: none; margin: 0; padding: 0; }
+button, input { font: inherit; color: inherit; border-radius: 10px; -webkit-appearance: none; margin: 0; }
+button { border: 0; background: none; padding: 0 16px; min-height: 48px; touch-action: manipulation; }
+button:focus-visible, input:focus { outline: 3px solid #ffcf33; outline-offset: 1px; }
+li button { display: flex; align-items: center; width: 100%; min-height: 60px; padding: 10px 0; text-align: left; border-bottom: 1px solid var(--joint); border-radius: 0; }
+.case { flex: none; width: 32px; height: 32px; margin-right: 14px; border: 2px solid var(--douce); border-radius: 8px; background: var(--surface); }
+[aria-checked="true"] .case { background: var(--email); border-color: var(--action); }
+[aria-checked="true"] .case::after { content: ""; display: block; width: 9px; height: 16px; margin: 3px auto 0; border: solid #fff; border-width: 0 4px 4px 0; transform: rotate(45deg); }
+[aria-checked="true"] .texte { color: var(--douce); text-decoration: line-through; }
+.texte { flex: 1; min-width: 0; overflow-wrap: break-word; }
+form { display: flex; margin: 18px 0 8px; }
+input { flex: 1; min-width: 0; height: 50px; padding: 0 14px; background: var(--surface); border: 1px solid var(--douce); }
+form button { margin-left: 8px; background: var(--email); color: #fff; font-weight: 600; }
+.discret { color: var(--action); font-weight: 600; padding: 0 4px; margin-right: 20px; }
+#avis { background: var(--surface); padding: 14px 16px; border-radius: 10px; margin: 4px 0 10px; }
+.aide { color: var(--douce); font-size: 17px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1>Liste de courses</h1><p id="compte" role="status"></p></header>
+<main>
+  <p id="avis" hidden></p>
+  <ul id="liste"></ul>
+  <form id="ajout"><input id="article" type="text" placeholder="Ajouter un article" aria-label="Ajouter un article" autocomplete="off" enterkeyhint="done"><button type="submit">Ajouter</button></form>
+  <button type="button" class="discret" id="partager" hidden>Partager la liste</button>
+  <button type="button" class="discret" id="retirer" hidden>Retirer ce qui est coché</button>
+  <p class="aide" id="aide">La liste reste sur ce téléphone, même sans réseau. Ce que tu coches ici ne se coche pas sur l'iPad.</p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var CLE = 'cuisine-liste';
+  var ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ$*+-./:';
+  var RECENT = 6 * 3600000;
+  // etat : { id, total, recues: [numéros de code], articles: [{ texte, coche: heure ou 0, ajoute }] }
+  var etat = { id: '', total: 1, recues: [], articles: [] };
+  try { etat = JSON.parse(localStorage.getItem(CLE)) || etat; } catch (e) { /* liste illisible : repartir de zéro */ }
+
+  function $(id) { return document.getElementById(id); }
+
+  function garder() {
+    try { localStorage.setItem(CLE, JSON.stringify(etat)); return true; } catch (e) { return false; }
+  }
+
+  function avertir(texte) { $('avis').textContent = texte; $('avis').hidden = !texte; }
+
+  // L'inverse de coder dans app.js.
+  function decoder(code) {
+    var octets = '';
+    if (!code || code.length % 3) { throw new Error('code incomplet'); }
+    for (var i = 0; i < code.length; i += 3) {
+      var a = ALPHABET.indexOf(code.charAt(i)), b = ALPHABET.indexOf(code.charAt(i + 1)), c = ALPHABET.indexOf(code.charAt(i + 2));
+      var n = a * 1849 + b * 43 + c;
+      if (a < 0 || b < 0 || c < 0 || n > 65535) { throw new Error('code abîmé'); }
+      octets += String.fromCharCode(n >> 8, n & 255);
+    }
+    return decodeURIComponent(escape(octets.replace(/\u0000$/, '')));
+  }
+
+  function recevoir(code) {
+    var lignes = decoder(code).split('\n');
+    var id = lignes[1], page = +lignes[2], total = +lignes[3];
+    if (lignes[0] !== '1' || !page || !total) { throw new Error('format inconnu'); }
+    var articles = lignes.slice(4).filter(Boolean);
+    if (etat.id !== id) {
+      // Nouvelle liste : elle remplace l'ancienne. Restent les ajouts faits ici et pas encore pris,
+      // et les coches récentes, au cas où le code est visé deux fois pendant les mêmes courses.
+      var avant = etat.articles;
+      etat = { id: id, total: total, recues: [], articles: avant.filter(function (a) { return a.ajoute && !a.coche; }) };
+      etat.coches = avant.filter(function (a) { return a.coche && Date.now() - a.coche < RECENT; });
+    }
+    if (etat.recues.indexOf(page) >= 0) { return; }
+    etat.recues.push(page);
+    articles.forEach(function (t) {
+      if (etat.articles.some(function (a) { return a.texte === t; })) { return; }
+      var deja = (etat.coches || []).filter(function (a) { return a.texte === t; })[0];
+      etat.articles.push({ texte: t, coche: deja ? deja.coche : 0 });
+    });
+  }
+
+  function dessiner() {
+    var liste = $('liste');
+    while (liste.firstChild) { liste.removeChild(liste.firstChild); }
+    etat.articles.forEach(function (a) {
+      var li = document.createElement('li');
+      var b = document.createElement('button');
+      var carre = document.createElement('span');
+      var texte = document.createElement('span');
+      b.type = 'button';
+      b.setAttribute('role', 'checkbox');
+      b.setAttribute('aria-checked', a.coche ? 'true' : 'false');
+      carre.className = 'case';
+      texte.className = 'texte';
+      texte.textContent = a.texte;
+      b.appendChild(carre);
+      b.appendChild(texte);
+      b.addEventListener('click', function () {
+        a.coche = a.coche ? 0 : Date.now();
+        b.setAttribute('aria-checked', a.coche ? 'true' : 'false');
+        garder();
+        compter();
+      });
+      li.appendChild(b);
+      liste.appendChild(li);
+    });
+    compter();
+  }
+
+  function compter() {
+    var n = etat.articles.length;
+    var reste = etat.articles.filter(function (a) { return !a.coche; }).length;
+    $('compte').textContent = !n ? 'La liste est vide' : !reste ? 'Tout est pris' : reste + (reste > 1 ? ' articles à prendre' : ' article à prendre') + ' sur ' + n;
+    $('retirer').hidden = reste === n;
+    $('partager').hidden = !navigator.share || !reste;
+  }
+
+  var code = location.hash.slice(1);
+  if (code) {
+    try {
+      recevoir(code);
+      // Une fois la liste gardée, le lien court suffit : recharger la page ne la recrée pas.
+      if (garder()) { history.replaceState(null, '', location.pathname); }
+      else { avertir('La navigation privée empêche de garder la liste. Ne ferme pas cette page pendant tes courses.'); }
+    } catch (e) { avertir('Ce code n\'a pas pu être lu. Affiche-le à nouveau sur l\'iPad et vise-le encore une fois.'); }
+  } else if (!etat.id && !etat.articles.length) {
+    avertir('Sur l\'iPad, ouvre l\'onglet « Courses », touche « Envoyer sur mon téléphone », puis vise le code.');
+  }
+  if (etat.recues.length < etat.total && etat.id) {
+    avertir('Liste incomplète : ' + etat.recues.length + ' code sur ' + etat.total + '. Sur l\'iPad, touche « Code suivant » et vise-le aussi.');
+  }
+  dessiner();
+
+  $('ajout').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var t = $('article').value.trim();
+    if (!t) { return; }
+    etat.articles.push({ texte: t.charAt(0).toUpperCase() + t.slice(1), coche: 0, ajoute: true });
+    $('article').value = '';
+    garder();
+    dessiner();
+  });
+  $('retirer').addEventListener('click', function () {
+    etat.articles = etat.articles.filter(function (a) { return !a.coche; });
+    garder();
+    dessiner();
+  });
+  $('partager').addEventListener('click', function () {
+    var texte = etat.articles.filter(function (a) { return !a.coche; }).map(function (a) { return a.texte; }).join('\n');
+    navigator.share({ text: texte }).catch(function () { /* partage annulé */ });
+  });
+  // Deux onglets ouverts par deux codes : reprendre la liste la plus récente.
+  window.addEventListener('storage', function (e) {
+    if (e.key === CLE && e.newValue) { etat = JSON.parse(e.newValue); avertir(''); dessiner(); }
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* la page marche aussi sans */ });
+  }
+})();
+</script>
+</body>
+</html>
