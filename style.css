@@ -202,8 +202,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .nuit .menu-categories.actif { background: var(--email-clair); }
 .menu-categories:focus-within { outline: 3px solid var(--citron); outline-offset: 1px; }
 .etoile { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linejoin: round; }
-.camera { fill: #1a6fe0; stroke: #1a6fe0; stroke-width: 3.5; stroke-linejoin: round; }
-.nuit .camera { fill: #5fb0ff; stroke: #5fb0ff; }
+.camera { fill: var(--action, var(--email)); stroke: var(--action, var(--email)); stroke-width: 3.5; stroke-linejoin: round; }
 .categories svg, .favori svg { display: inline; margin-right: 8px; vertical-align: -3px; }
 .favori svg { vertical-align: -5px; }
 .favori.actif .etoile, .recette-titre .etoile, .categories [aria-pressed="true"] .etoile { fill: var(--citron); }
