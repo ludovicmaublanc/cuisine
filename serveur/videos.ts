@@ -1,9 +1,9 @@
 // Fonction Supabase « videos » : fait passer une vidéo du téléphone à l'iPad.
-// Le contenu est chiffré par le téléphone ; ni cette fonction ni le stockage ne peuvent le lire.
+// Une vidéo envoyée par QR code est chiffrée par le téléphone. Celle d'un réel partagé avec le raccourci iPhone
+// (fonction « partage ») ne l'est pas : elle reste dans un stockage privé jusqu'à sa réception.
 import { createClient } from 'npm:@supabase/supabase-js@2.50.0';
 
 const ORIGINE = 'https://ludovicmaublanc.github.io';
-const DUREE = 24 * 3600 * 1000; // un envoi non reçu est effacé au bout d'un jour
 const MAX_ATTENTE = 15; // envois en attente à la fois : 15 x 50 Mo tiennent dans le stockage gratuit
 const PLACE = /^[A-Za-z0-9_-]{22}$/;
 
@@ -36,7 +36,17 @@ async function empreinte(texte: string) {
   return Array.from(new Uint8Array(h)).map((o) => o.toString(16).padStart(2, '0')).join('');
 }
 
-const limite = () => new Date(Date.now() - DUREE).toISOString();
+const maintenant = () => new Date().toISOString();
+
+async function autorise(acces: unknown) {
+  const connue = verifier(await base.from('acces').select('empreinte').eq('empreinte', await empreinte(String(acces || ''))));
+  return !!connue && connue.length > 0;
+}
+
+async function nettoyer() {
+  const vieux = verifier(await base.from('envois').select('place').lt('expire', maintenant())) as { place: string }[];
+  await effacer(vieux.map((v) => v.place));
+}
 
 async function effacer(places: string[]) {
   if (!places.length) return;
@@ -46,7 +56,7 @@ async function effacer(places: string[]) {
 
 // Places encore valables parmi celles demandées.
 async function valables(places: string[]) {
-  const lignes = verifier(await base.from('envois').select('place').in('place', places).gt('cree', limite())) as { place: string }[];
+  const lignes = verifier(await base.from('envois').select('place').in('place', places).gt('expire', maintenant())) as { place: string }[];
   return lignes.map((l) => l.place);
 }
 
@@ -54,10 +64,8 @@ async function valables(places: string[]) {
 const ACTIONS: Record<string, (d: any) => Promise<Response>> = {
   // iPad : préparer un envoi. Demande la clé d'accès.
   async ouvrir(d) {
-    const connue = verifier(await base.from('acces').select('empreinte').eq('empreinte', await empreinte(String(d.acces || ''))));
-    if (!connue || !connue.length) return reponse({ erreur: 'acces' }, 403);
-    const vieux = verifier(await base.from('envois').select('place').lt('cree', limite())) as { place: string }[];
-    await effacer(vieux.map((v) => v.place));
+    if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
+    await nettoyer();
     const { count, error } = await base.from('envois').select('place', { count: 'exact', head: true });
     if (error) throw error;
     if ((count || 0) >= MAX_ATTENTE) return reponse({ erreur: 'plein' }, 429);
@@ -85,6 +93,22 @@ const ACTIONS: Record<string, (d: any) => Promise<Response>> = {
       if (data) arrivees[p] = data.signedUrl;
     }
     return reponse({ arrivees, expirees: places.filter((p: string) => !valides.includes(p)) });
+  },
+
+  // iPad : réels partagés depuis l'iPhone, en attente.
+  async partages(d) {
+    if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
+    await nettoyer();
+    const partages = verifier(await base.from('partages').select('id, code, legende, auteur, place').neq('code', '').order('cree').limit(20));
+    return reponse({ partages });
+  },
+
+  // iPad : ces réels sont enregistrés.
+  async partagesRecus(d) {
+    if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
+    const ids = (Array.isArray(d.ids) ? d.ids : []).filter((i: unknown) => typeof i === 'string' && /^[0-9a-f-]{36}$/.test(i)).slice(0, 20);
+    if (ids.length) verifier(await base.from('partages').delete().in('id', ids));
+    return reponse({ ok: true });
   },
 
   // iPad : la vidéo est enregistrée (ou l'envoi annulé), on efface tout.

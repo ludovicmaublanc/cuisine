@@ -416,3 +416,7 @@ html[data-effet="relief"] .nuit { --tranche: rgba(0,0,0,.6); --tranche-forte: rg
   .deux.recette > .ingredients { flex: none; }
   .en-colonnes .liste { columns: 1; }
 }
+
+/* Recette reçue d'un réel, pas encore relue */
+.a-verifier { display: flex; align-items: center; justify-content: space-between; }
+.a-verifier button { flex: none; margin-left: 16px; }

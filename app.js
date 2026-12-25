@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 34; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 35; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -50,7 +50,7 @@
     d.teinte = d.teinte || null;
     d.effet = d.effet || 'aucun';
     d.videos = d.videos || {}; // id de recette : 1 ; les fichiers sont dans IndexedDB
-    d.envois = d.envois || {}; // vidéos attendues du téléphone : { place: { recette, cle, le } }
+    d.envois = d.envois || {}; // vidéos attendues du téléphone : { place: { recette, cle, le } }, sans cle pour un réel partagé
     d.partage = d.partage || { code: '', lu: '', recues: {} };
     d.partage.reclassees = d.partage.reclassees || {}; // id de recette : dernier classement reçu
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
@@ -1077,6 +1077,10 @@
         ])
       ]),
       h('h1', {}, r.titre),
+      r.aVerifier && h('p', { classe: 'a-verifier' }, [
+        'Fiche remplie automatiquement depuis Instagram : relis le nom, les ingrédients et les étapes.',
+        h('button', { type: 'button', classe: 'discret', clic: function () { delete r.aVerifier; garder(); afficher(); } }, 'C\'est bon')
+      ]),
       liens(r),
       h('div', { classe: 'deux recette' }, [
         h('div', { classe: 'ingredients' }, [
@@ -1142,6 +1146,7 @@
         cible.etapes = lignes(etapes);
         cible.categories = choisies;
         cible.change = Date.now();
+        delete cible.aVerifier;
         if (!r) { donnees.recettes.push(cible); }
         garder();
         enCours.id = null;
@@ -1320,18 +1325,22 @@
   }
 
   // Clé d'accès tirée du code de réception, qui lui-même ne quitte pas l'iPad.
+  var acces = { code: '', cle: '' };
+
   function cleAcces() {
+    if (acces.cle && acces.code === donnees.partage.code) { return Promise.resolve(acces.cle); }
+    var code = donnees.partage.code;
     var c = window.crypto.subtle;
     var texte = new TextEncoder();
-    return c.importKey('raw', texte.encode(donnees.partage.code), { name: 'PBKDF2' }, false, ['deriveBits']).then(function (base) {
+    return c.importKey('raw', texte.encode(code), { name: 'PBKDF2' }, false, ['deriveBits']).then(function (base) {
       return c.deriveBits({ name: 'PBKDF2', salt: texte.encode('cuisine-videos-acces'), iterations: 100000, hash: 'SHA-256' }, base, 256);
-    }).then(hexa);
+    }).then(function (cle) { acces = { code: code, cle: hexa(cle) }; return acces.cle; });
   }
 
   function envoiPour(r) {
     return Object.keys(donnees.envois).filter(function (p) {
       var e = donnees.envois[p];
-      return e.recette === r.id && Date.now() - e.le < 20 * HEURE;
+      return e.cle && e.recette === r.id && Date.now() - e.le < 20 * HEURE;
     })[0];
   }
 
@@ -1377,6 +1386,13 @@
     });
   }
 
+  // Vidéo d'un réel partagé : elle arrive telle quelle. Les octets 4 à 12 disent si c'est bien une vidéo MP4 ou QuickTime.
+  function ouvrirPartage(tampon) {
+    var debut = String.fromCharCode.apply(null, new Uint8Array(tampon, 0, Math.min(12, tampon.byteLength)));
+    if (debut.slice(4, 8) !== 'ftyp') { return Promise.reject(new Error('pas une vidéo')); }
+    return Promise.resolve({ type: debut.slice(8, 10) === 'qt' ? 'video/quicktime' : 'video/mp4', contenu: tampon });
+  }
+
   function oublierEnvoi(place) {
     delete donnees.envois[place];
     garder();
@@ -1414,14 +1430,14 @@
     afficherSiLibre();
     return telecharger(adresse).then(function (tampon) {
       direReception('Enregistrement de la vidéo…');
-      return ouvrirEnvoi(tampon, envoi.cle).catch(function () { throw new Error('illisible'); });
+      return (envoi.cle ? ouvrirEnvoi(tampon, envoi.cle) : ouvrirPartage(tampon)).catch(function () { throw new Error('illisible'); });
     }).then(function (v) { return garderVideo(r, v.type, v.contenu); }).then(function () {
       oublierEnvoi(place);
       if (enCours.id === r.id) { enCours.ajout = false; }
     }).catch(function (e) {
       if (e.message === 'illisible') {
         oublierEnvoi(place);
-        dire('La vidéo reçue est abîmée. Affiche un nouveau code et renvoie-la.');
+        dire(envoi.cle ? 'La vidéo reçue est abîmée. Affiche un nouveau code et renvoie-la.' : 'La vidéo de « ' + r.titre + ' » n\'a pas pu être lue. Partage à nouveau le réel.');
       } else {
         dire('Réception de la vidéo interrompue. Nouvel essai dans un instant.');
       }
@@ -1443,8 +1459,65 @@
       if (rep.expirees.length) { garder(); }
       return Object.keys(rep.arrivees).reduce(function (suite, p) {
         return suite.then(function () { return recevoirVideo(p, rep.arrivees[p]); });
-      }, Promise.resolve());
+      }, Promise.resolve()).then(function () {
+        // Réel partagé sans sa vidéo : le téléphone ne peut plus la déposer après 2 h.
+        places.forEach(function (p) {
+          var e = donnees.envois[p];
+          if (e && !e.cle && !rep.arrivees[p] && Date.now() - e.le > 3 * HEURE) { oublierEnvoi(p); }
+        });
+      });
     }).catch(function () { /* nouvel essai au prochain passage */ }).then(function () { verification = false; });
+  }
+
+  /* ---------- Réels partagés depuis l'iPhone ----------
+     Le raccourci « Cuisine » envoie la légende, puis la vidéo (serveur/partage.ts). */
+
+  var partagesEnCours = false;
+
+  function recevoirPartages() {
+    if (!donnees.partage.code || document.hidden || partagesEnCours) { return; }
+    partagesEnCours = true;
+    cleAcces().then(function (cle) {
+      return appeler({ action: 'partages', acces: cle }).then(function (rep) {
+        if (!rep.partages.length) { return; }
+        var titres = rep.partages.map(function (p) {
+          var r = recettePartagee(p);
+          if (p.place) { donnees.envois[p.place] = { recette: r.id, cle: '', le: Date.now() }; }
+          return r.titre;
+        });
+        garder();
+        dire(titres.length > 1 ? titres.length + ' réels reçus du téléphone' : 'Réel reçu du téléphone : ' + titres[0]);
+        afficherSiLibre();
+        return appeler({ action: 'partagesRecus', acces: cle, ids: rep.partages.map(function (p) { return p.id; }) });
+      });
+    }).catch(function () { /* nouvel essai au prochain passage */ }).then(function () { partagesEnCours = false; });
+  }
+
+  // Un réel déjà dans l'appli garde sa fiche : seule sa vidéo s'ajoute.
+  function recettePartagee(p) {
+    var connue = donnees.recettes.filter(function (r) {
+      return r.id === 'ig-' + p.code || (r.source || '').split('/').indexOf(p.code) >= 0;
+    })[0];
+    if (connue) { return connue; }
+    var r = trier(p.legende.replace(/’/g, '\''));
+    r.id = 'ig-' + p.code;
+    r.titre = titrePartage(p.legende, r.titre) || 'Réel à compléter';
+    r.etapes = r.etapes.filter(function (e) { return !/abonne|\blik(?:e|er|ez)\b|follow|n'h[ée]site(?:z)? pas à|en commentaire/i.test(e); });
+    r.categories = [];
+    r.source = 'https://www.instagram.com/reel/' + p.code + '/';
+    if (p.auteur) { r.auteur = '@' + p.auteur; }
+    r.aVerifier = 1;
+    r.change = Date.now();
+    donnees.recettes.push(r);
+    return r;
+  }
+
+  // Les légendes commencent souvent par une accroche : « Voici ma recette pour faire une brioche » donne un meilleur nom.
+  function titrePartage(legende, premier) {
+    if (premier && premier.length <= 50 && !/[?!]/.test(premier)) { return premier; }
+    var m = /recettes? (?:pour (?:faire|pr[ée]parer|r[ée]aliser) |de |du |des |d['’])([^\n,.!?:;(]{4,80})/i.exec(legende);
+    var nom = m && nettoyer(m[1]).replace(/^(?:mes|mon|ma|cette|ces|ce|les|le|la|une|un|des|de|l['’])\s*(?=\S)/i, '');
+    return nom ? majuscule(nom) : premier.replace(/\s*[?!]+$/, '');
   }
 
   /* ---------- Coller une recette : tri du texte d'une publication ---------- */
@@ -2082,8 +2155,10 @@
   setInterval(recevoirEnSilence, 2 * MINUTE);
   setInterval(function () { chercherMiseAJour(); }, 2 * MINUTE);
   setInterval(verifierEnvois, 5000);
+  recevoirPartages();
+  setInterval(recevoirPartages, MINUTE);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) { battre(); chercherMeteo(); recevoirEnSilence(); chercherMiseAJour(); }
+    if (!document.hidden) { battre(); chercherMeteo(); recevoirEnSilence(); recevoirPartages(); chercherMiseAJour(); }
   });
   window.addEventListener('online', chercherMeteo);
 

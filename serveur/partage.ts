@@ -1,12 +1,16 @@
 // Fonction Supabase « partage » : reçoit de l'iPhone la page publique d'un réel partagé avec le raccourci « Cuisine ».
-// Le raccourci envoie la page en corps de requête, avec sa clé dans l'adresse (?cle=…). Déployée avec legende.ts.
+// Le raccourci envoie la page en corps de requête, avec sa clé dans l'adresse (?cle=…). La réponse est l'adresse
+// où il dépose ensuite la vidéo (PUT). L'iPad vient chercher le tout par la fonction « videos ». Déployée avec legende.ts.
 import { createClient } from 'npm:@supabase/supabase-js@2.50.0';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { lirePublication } from './legende.ts';
 
-const DUREE = 24 * 3600 * 1000;
+const JOUR = 24 * 3600 * 1000;
+const DUREE_RECETTE = 30 * JOUR; // l'iPad peut rester éteint un moment
+const DUREE_VIDEO = 7 * JOUR;
 const MAX_PAGE = 5 * 1048576;
-const MAX_ATTENTE = 30;
+const MAX_RECETTES = 100;
+const MAX_VIDEOS = 15; // même limite que dans videos.ts
 
 const cle = Deno.env.get('SUPABASE_SECRET_KEYS')
   ? JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS')!)['default']
@@ -37,17 +41,34 @@ Deno.serve(async (req) => {
     const contenu = new Uint8Array(await req.arrayBuffer());
     if (contenu.length > MAX_PAGE) return dire('Page trop lourde.', 413);
 
-    verifier(await base.from('partages').delete().lt('cree', new Date(Date.now() - DUREE).toISOString()));
+    verifier(await base.from('partages').delete().lt('cree', new Date(Date.now() - DUREE_RECETTE).toISOString()));
     const { count, error } = await base.from('partages').select('id', { count: 'exact', head: true });
     if (error) throw error;
-    if ((count || 0) >= MAX_ATTENTE) return dire('Trop de partages en attente.', 429);
+    if ((count || 0) >= MAX_RECETTES) return dire('Trop de partages en attente.', 429);
 
-    const { legende, code } = lirePublication(new TextDecoder().decode(contenu));
-    // Sans légende, la page est gardée un jour pour comprendre ce que l'iPhone a reçu.
-    verifier(await base.from('partages').insert({
-      code, legende, type: req.headers.get('content-type') || '', page: legende ? null : encodeBase64(contenu),
-    }));
-    return dire(legende ? 'Légende trouvée :\n\n' + legende : 'Page reçue, mais sans légende lisible.');
+    const { legende, code, auteur } = lirePublication(new TextDecoder().decode(contenu));
+    const partage = {
+      code, legende, auteur, type: req.headers.get('content-type') || '', place: null as string | null,
+      // Sans légende, la page est gardée pour comprendre ce que l'iPhone a reçu.
+      page: legende ? null : encodeBase64(contenu),
+    };
+    if (!code) {
+      verifier(await base.from('partages').insert(partage));
+      return dire('Cuisine n\'a pas reconnu ce réel.', 422);
+    }
+
+    const attente = await base.from('envois').select('place', { count: 'exact', head: true }).gt('expire', new Date().toISOString());
+    if (attente.error) throw attente.error;
+    if ((attente.count || 0) < MAX_VIDEOS) {
+      const alea = crypto.getRandomValues(new Uint8Array(16));
+      partage.place = btoa(String.fromCharCode(...alea)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+      verifier(await base.from('envois').insert({ place: partage.place, expire: new Date(Date.now() + DUREE_VIDEO).toISOString() }));
+    }
+    verifier(await base.from('partages').insert(partage));
+    if (!partage.place) return dire('Recette envoyée sans la vidéo : trop de vidéos attendent l\'iPad. Ouvre Cuisine pour les recevoir.', 429);
+    const depot = await base.storage.from('videos').createSignedUploadUrl(partage.place);
+    if (depot.error) throw depot.error;
+    return dire(depot.data.signedUrl);
   } catch (e) {
     console.error(e);
     return dire('Le serveur de Cuisine a rencontré une erreur. Réessaie dans un instant.', 500);

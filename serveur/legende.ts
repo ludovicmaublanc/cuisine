@@ -30,5 +30,7 @@ export function lirePublication(page: string) {
   const textes = [meta(page, 'og:title'), meta(page, 'og:description'), meta(page, 'description')].map(entreGuillemets);
   const legende = textes.reduce((a, b) => (b.length > a.length ? b : a), '');
   const lien = /instagram\.com\/(?:[\w.]+\/)?(?:p|reels?|tv)\/([\w-]{5,40})/.exec(meta(page, 'og:url') || page);
-  return { legende, code: lien ? lien[1] : '' };
+  const auteur = /\(@([\w.]+)\)/.exec(meta(page, 'twitter:title')) || / - ([\w.]+) (?:on|le) [^"“]*:\s*["“]/.exec(meta(page, 'og:description')) ||
+    /instagram\.com\/([\w.]+)\/(?:p|reel)\//.exec(meta(page, 'og:url'));
+  return { legende, code: lien ? lien[1] : '', auteur: auteur ? auteur[1] : '' };
 }
