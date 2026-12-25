@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 23; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 24; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1790,6 +1790,39 @@
     if (!document.hidden) { battre(); chercherMeteo(); recevoirEnSilence(); chercherMiseAJour(); }
   });
   window.addEventListener('online', chercherMeteo);
+
+  // iOS 12 : quand une liste est au bout, le geste passe à la page derrière elle,
+  // qui rebondit et garde la main ; la liste semble alors bloquée. On arrête donc
+  // tout geste qu'aucune zone ne peut suivre.
+  (function () {
+    var x = 0, y = 0, decide = false, bloque = false;
+    function peutSuivre(el, dx, dy) {
+      var vertical = Math.abs(dy) >= Math.abs(dx);
+      for (; el && el !== document.body && el.nodeType === 1; el = el.parentNode) {
+        var style = getComputedStyle(el);
+        if (!/auto|scroll/.test(vertical ? style.overflowY : style.overflowX)) { continue; }
+        var place = vertical ? el.scrollTop : el.scrollLeft;
+        var fin = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+        // Doigt vers le bas ou la droite : on revient vers le début.
+        if (fin > 0 && ((vertical ? dy : dx) > 0 ? place > 0 : place < fin - 1)) { return true; }
+      }
+      return false;
+    }
+    document.addEventListener('touchstart', function (e) {
+      x = e.touches[0].clientX; y = e.touches[0].clientY;
+      decide = false; bloque = false;
+    }, { passive: true });
+    document.addEventListener('touchmove', function (e) {
+      if (e.touches.length > 1 || /^(VIDEO|INPUT|SELECT)$/.test(e.target.tagName)) { return; }
+      if (!decide) {
+        var dx = e.touches[0].clientX - x, dy = e.touches[0].clientY - y;
+        if (!dx && !dy) { return; }
+        decide = true;
+        bloque = !peutSuivre(e.target, dx, dy);
+      }
+      if (bloque && e.cancelable) { e.preventDefault(); }
+    }, { passive: false });
+  })();
 
   // iOS 12 laisse parfois la page décalée quand le clavier se ferme.
   document.addEventListener('focusout', function () {
