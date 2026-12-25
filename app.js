@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 33; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 34; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -247,6 +247,21 @@
     zone.scrollTop = zone.scrollHeight;
   }
 
+  // La plaque garde sa largeur : c'est le titre qui rapetisse, puis passe sur deux lignes.
+  function ajusterNoms() {
+    [].forEach.call($('minuteurs').querySelectorAll('.minuteur-nom'), function (el) {
+      el.className = 'minuteur-nom';
+      el.style.fontSize = '';
+      for (var taille = 16; el.scrollWidth > el.clientWidth && taille >= 15; taille--) { el.style.fontSize = taille + 'px'; }
+      if (el.scrollWidth > el.clientWidth) {
+        el.style.fontSize = '';
+        el.className += ' deux-lignes';
+      }
+    });
+  }
+  window.addEventListener('resize', ajusterNoms);
+  window.addEventListener('load', ajusterNoms);
+
   function dessinerMinuteurs() {
     // Ceux qui sonnent passent devant, pour ne jamais être cachés par le défilement.
     var ordre = donnees.minuteurs.filter(function (m) { return reste(m) <= 0; })
@@ -269,9 +284,14 @@
         garder();
         dessinerMinuteurs();
       }
+      // L'étape a sa place à côté du temps : elle reste lisible même si le titre est coupé.
+      var etape = /^(.+), (étape \d+)$/.exec(m.nom);
       return h('div', { classe: 'minuteur' + (fini ? ' fini' : '') + (m.pause !== null ? ' pause' : ''), 'data-id': m.id }, [
-        h('div', { classe: 'minuteur-nom' }, m.nom),
-        h('div', { classe: 'minuteur-temps' }, fini ? 'C\'est prêt' : decompte(reste(m))),
+        h('div', { classe: 'minuteur-nom' }, etape ? etape[1] : m.nom),
+        h('div', { classe: 'minuteur-ligne' }, [
+          h('div', { classe: 'minuteur-temps' }, fini ? 'C\'est prêt' : decompte(reste(m))),
+          etape && h('div', { classe: 'minuteur-etape' }, etape[2])
+        ]),
         h('div', { classe: 'minuteur-actions' }, [
           h('button', { type: 'button', clic: arreter }, fini ? 'Arrêter' : 'Annuler'),
           fini
@@ -281,6 +301,7 @@
         h('div', { classe: 'jauge' }, h('div', { style: 'width:' + part(m) + '%' }))
       ]);
     }));
+    ajusterNoms();
   }
 
   function part(m) { return Math.max(0, Math.min(100, reste(m) / m.total * 100)); }
