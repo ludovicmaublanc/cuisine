@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 44; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 45; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -690,8 +690,13 @@
   function vueAgenda() {
     var aujourdhui = jourIso(new Date());
     var notes = donnees.agenda.filter(function (e) { return e.jour >= aujourdhui; });
+    // Le même événement peut être dans deux agendas de l'iPhone, dont un masqué dans Calendrier : une seule ligne.
+    var vus = {};
     var duTelephone = (donnees.agendaTel ? donnees.agendaTel.evenements : []).filter(function (e) {
-      return e.jour >= aujourdhui && !notes.some(function (n) { return n.jour === e.jour && simplifier(n.texte) === simplifier(e.texte); });
+      var signe = [e.jour, e.heure || '', simplifier(e.texte).trim()].join('|');
+      var repete = vus[signe];
+      vus[signe] = true;
+      return !repete && e.jour >= aujourdhui && !notes.some(function (n) { return n.jour === e.jour && simplifier(n.texte) === simplifier(e.texte); });
     });
     var aVenir = notes.concat(duTelephone).sort(function (a, b) {
       return (a.jour + (a.heure || '')) < (b.jour + (b.heure || '')) ? -1 : 1;
