@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 21; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 22; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1556,8 +1556,10 @@
     }).then(function (texte) {
       var r = /var VERSION = (\d+);/.exec(texte);
       if (!r || +r[1] === VERSION) {
-        if (demandee) { dire('Tu as déjà la dernière version.'); }
-        return;
+        // Avec des recettes nouvelles, recevoirRecettes annonce lui-même leur nombre.
+        return demandee && recevoirRecettes().then(function (n) {
+          if (!n) { dire(donnees.partage.code ? 'Tout est à jour, pas de nouvelle recette.' : 'Tu as déjà la dernière version.'); }
+        });
       }
       if (demandee && donnees.minuteurs.length) {
         dire('Nouvelle version trouvée. Elle s\'installera quand le minuteur sera terminé.');
@@ -1599,7 +1601,7 @@
   chercherMiseAJour();
   setInterval(battre, 250);
   setInterval(chercherMeteo, 20 * MINUTE);
-  setInterval(recevoirEnSilence, 10 * MINUTE);
+  setInterval(recevoirEnSilence, 2 * MINUTE);
   setInterval(function () { chercherMiseAJour(); }, 2 * MINUTE);
   setInterval(verifierEnvois, 5000);
   document.addEventListener('visibilitychange', function () {
