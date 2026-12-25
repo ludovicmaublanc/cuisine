@@ -24,7 +24,7 @@
     });
   }
   Promise.resolve().then(enregistrements).then(anciennesCopies).then(function () {
-    return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'app.js'].map(function (f) {
+    return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'app.js'].map(function (f) {
       return fetch(f, { cache: 'reload' });
     }));
   }).then(function () { location.replace('./'); }).catch(function () {

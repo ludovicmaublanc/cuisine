@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 24; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 25; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -40,7 +40,9 @@
     d.ville = d.ville || null;
     d.meteo = d.meteo || null;
     d.duree = d.duree || [0, 5, 0]; // heures, minutes, secondes
-    d.couleur = d.couleur || 'bleu';
+    d.couleur = d.couleur || 'bleu'; // ou 'perso', avec d.teinte
+    d.teinte = d.teinte || null;
+    d.effet = d.effet || 'aucun';
     d.videos = d.videos || {}; // id de recette : 1 ; les fichiers sont dans IndexedDB
     d.envois = d.envois || {}; // vidéos attendues du téléphone : { place: { recette, cle, le } }
     d.partage = d.partage || { code: '', lu: '', recues: {} };
@@ -412,7 +414,7 @@
 
   function appliquerNuit(d) {
     var m = d.getHours() * 60 + d.getMinutes();
-    var nuit = donnees.nuitAuto && (m >= 22 * 60 || m < 6 * 60 + 30);
+    var nuit = donnees.effet === 'neon' || (donnees.nuitAuto && (m >= 22 * 60 || m < 6 * 60 + 30));
     document.body.className = nuit ? 'nuit' : '';
   }
 
@@ -1624,24 +1626,152 @@
 
   /* ---------- Écran : réglages ---------- */
 
-  // Les teintes de chaque couleur sont dans style.css.
-  var COULEURS = [['bleu', 'Bleu'], ['canard', 'Canard'], ['vert', 'Vert'], ['prune', 'Prune'], ['brun', 'Brun'], ['ardoise', 'Ardoise']];
+  // Les teintes des couleurs prêtes sont dans style.css, celles du nuancier sont calculées par couleurs.js.
+  var COULEURS = [['bleu', 'Bleu', '#17469e'], ['canard', 'Canard', '#0f5a6b'], ['vert', 'Vert', '#1d5c3f'], ['prune', 'Prune', '#6b2a5b'], ['brun', 'Brun', '#6b3f22'], ['ardoise', 'Ardoise', '#3b4654']];
+  var EFFETS = [['aucun', 'Sans effet'], ['verre', 'Verre'], ['relief', 'Relief'], ['neon', 'Néon']];
+  var feuilleCouleur = document.head.appendChild(document.createElement('style'));
 
-  function appliquerCouleur() { document.documentElement.setAttribute('data-couleur', donnees.couleur); }
+  function teinteActuelle() {
+    if (donnees.couleur === 'perso' && donnees.teinte) { return donnees.teinte; }
+    var prete = COULEURS.filter(function (c) { return c[0] === donnees.couleur; })[0] || COULEURS[0];
+    return COULEURS_CUISINE.depuisHexa(prete[2]);
+  }
+
+  function appliquerCouleur() {
+    var racine = document.documentElement;
+    var regles = COULEURS_CUISINE.regles(donnees.couleur, teinteActuelle(), donnees.couleur === 'perso');
+    // La pastille du nuancier garde sa couleur même quand une autre est choisie.
+    if (donnees.teinte && donnees.couleur !== 'perso') { regles += COULEURS_CUISINE.regles('perso', donnees.teinte, true); }
+    feuilleCouleur.textContent = regles;
+    racine.setAttribute('data-couleur', donnees.couleur);
+    racine.setAttribute('data-effet', donnees.effet);
+  }
+
+  // Suit le doigt (ou la souris) dans une zone : x et y vont de 0 à 1.
+  function suivre(zone, bouger, lacher) {
+    var attente = null;
+    var dernier = null;
+    function appliquer() { attente = null; bouger(dernier[0], dernier[1]); }
+    function noter(point) {
+      var r = zone.getBoundingClientRect();
+      dernier = [(point.clientX - r.left) / r.width, (point.clientY - r.top) / r.height]
+        .map(function (v) { return Math.max(0, Math.min(1, v)); });
+      // Recolorer toute la page coûte cher sur ce vieil iPad : une fois tous les 60 ms suffit.
+      if (!attente) { attente = setTimeout(appliquer, 60); }
+    }
+    function finir() {
+      if (attente) { clearTimeout(attente); appliquer(); }
+      lacher();
+    }
+    zone.addEventListener('touchstart', function (e) { e.preventDefault(); noter(e.touches[0]); }, { passive: false });
+    zone.addEventListener('touchmove', function (e) { e.preventDefault(); e.stopPropagation(); noter(e.touches[0]); }, { passive: false });
+    zone.addEventListener('touchend', finir);
+    zone.addEventListener('touchcancel', finir);
+    zone.addEventListener('mousedown', function (e) {
+      function glisser(ev) { noter(ev); }
+      function relacher() {
+        document.removeEventListener('mousemove', glisser);
+        document.removeEventListener('mouseup', relacher);
+        finir();
+      }
+      e.preventDefault();
+      zone.focus();
+      noter(e);
+      document.addEventListener('mousemove', glisser);
+      document.addEventListener('mouseup', relacher);
+    });
+  }
+
+  var CLAIR_MIN = 0.08;
+  var CLAIR_MAX = 0.94;
+
+  function nuancier() {
+    var c = donnees.teinte;
+    var curseur = h('span', { classe: 'curseur' });
+    var curseurVif = h('span', { classe: 'curseur' });
+    var champ = h('div', { classe: 'nuances', tabindex: 0, role: 'slider', 'aria-label': 'Teinte et luminosité', 'aria-valuemin': 0, 'aria-valuemax': 360 }, curseur);
+    var barre = h('div', { classe: 'vivacite', tabindex: 0, role: 'slider', 'aria-label': 'Intensité de la couleur', 'aria-valuemin': 0, 'aria-valuemax': 100 }, curseurVif);
+
+    function montrer() {
+      var teintes = [0, 60, 120, 180, 240, 300, 360].map(function (t) { return COULEURS_CUISINE.css({ t: t, s: c.s, l: 0.5 }); });
+      champ.style.backgroundImage = 'linear-gradient(to bottom, rgba(255,255,255,.88), rgba(255,255,255,0) 51%, rgba(0,0,0,0) 51%, rgba(0,0,0,.84)), linear-gradient(to right, ' + teintes.join(', ') + ')';
+      barre.style.backgroundImage = 'linear-gradient(to right, ' + COULEURS_CUISINE.css({ t: c.t, s: 0, l: 0.5 }) + ', ' + COULEURS_CUISINE.css({ t: c.t, s: 1, l: 0.5 }) + ')';
+      curseur.style.left = c.t / 360 * 100 + '%';
+      curseur.style.top = (CLAIR_MAX - c.l) / (CLAIR_MAX - CLAIR_MIN) * 100 + '%';
+      curseur.style.backgroundColor = COULEURS_CUISINE.css(c);
+      curseurVif.style.left = c.s * 100 + '%';
+      curseurVif.style.backgroundColor = COULEURS_CUISINE.css({ t: c.t, s: c.s, l: 0.5 });
+      champ.setAttribute('aria-valuenow', Math.round(c.t));
+      barre.setAttribute('aria-valuenow', Math.round(c.s * 100));
+    }
+    function changer(t, s, l) {
+      c.t = Math.max(0, Math.min(359.9, t));
+      c.s = Math.max(0, Math.min(1, s));
+      c.l = Math.max(CLAIR_MIN, Math.min(CLAIR_MAX, l));
+      montrer();
+      appliquerCouleur();
+    }
+    suivre(champ, function (x, y) { changer(x * 360, c.s, CLAIR_MAX - y * (CLAIR_MAX - CLAIR_MIN)); }, garder);
+    suivre(barre, function (x) { changer(c.t, x, c.l); }, garder);
+    champ.addEventListener('keydown', function (e) {
+      var pas = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 0.02], ArrowDown: [0, -0.02] }[e.key];
+      if (pas) { e.preventDefault(); changer(c.t + pas[0], c.s, c.l + pas[1]); garder(); }
+    });
+    barre.addEventListener('keydown', function (e) {
+      var pas = { ArrowLeft: -0.05, ArrowRight: 0.05 }[e.key];
+      if (pas) { e.preventDefault(); changer(c.t, c.s + pas, c.l); garder(); }
+    });
+    montrer();
+    return h('div', { classe: 'nuancier' }, [
+      champ, h('p', { classe: 'aide' }, 'Intensité'), barre,
+      h('p', { classe: 'aide' }, 'Fais glisser ton doigt. Les textes passent en clair ou en foncé tout seuls pour rester lisibles.')
+    ]);
+  }
+
+  function choixRond(texte, choisi, pastille, clic) {
+    return h('button', { type: 'button', role: 'radio', 'aria-checked': choisi ? 'true' : 'false', clic: clic }, [pastille, h('span', {}, texte)]);
+  }
+
+  function coche(choisi) { return choisi ? dessin([['M10 25l9 9l19-21', 'coche']], 34) : null; }
 
   function sectionCouleur() {
+    function choisir(nom) {
+      return function () {
+        if (nom === 'perso' && !donnees.teinte) { donnees.teinte = teinteActuelle(); }
+        donnees.couleur = nom;
+        garder();
+        appliquerCouleur();
+        afficher();
+      };
+    }
+    var perso = donnees.couleur === 'perso';
     return h('section', {}, [
       h('h2', {}, 'Couleur de l\'appli'),
       h('div', { classe: 'couleurs', role: 'radiogroup', 'aria-label': 'Couleur de l\'appli' }, COULEURS.map(function (c) {
         var choisie = c[0] === donnees.couleur;
-        return h('button', {
-          type: 'button', role: 'radio', 'aria-checked': choisie ? 'true' : 'false',
-          clic: function () { donnees.couleur = c[0]; garder(); appliquerCouleur(); afficher(); }
-        }, [
-          h('span', { classe: 'pastille', 'data-couleur': c[0] }, choisie ? dessin([['M10 25l9 9l19-21', 'coche']], 34) : null),
-          h('span', {}, c[1])
-        ]);
-      }))
+        return choixRond(c[1], choisie, h('span', { classe: 'pastille', 'data-couleur': c[0] }, coche(choisie)), choisir(c[0]));
+      }).concat([
+        choixRond('Nuancier', perso, h('span', donnees.teinte
+          ? { classe: 'pastille', 'data-couleur': 'perso' } : { classe: 'pastille arc-en-ciel' }, coche(perso)), choisir('perso'))
+      ])),
+      perso && nuancier()
+    ]);
+  }
+
+  function sectionEffet() {
+    return h('section', {}, [
+      h('h2', {}, 'Effet'),
+      h('div', { classe: 'effets', role: 'radiogroup', 'aria-label': 'Effet' }, EFFETS.map(function (e) {
+        var choisi = e[0] === donnees.effet;
+        return choixRond(e[1], choisi, h('span', { classe: 'apercu apercu-' + e[0] }, h('span', {}, '12:30')), function () {
+          donnees.effet = e[0];
+          garder();
+          appliquerCouleur();
+          appliquerNuit(new Date());
+          afficher();
+        });
+      })),
+      donnees.effet === 'neon' && h('p', { classe: 'aide' }, 'Le néon garde un fond sombre toute la journée.')
     ]);
   }
 
@@ -1700,6 +1830,7 @@
         h('p', { classe: 'aide' }, 'Si tu n\'entends rien, monte le volume et vérifie le bouton sur le côté de l\'iPad : il peut couper le son. Un minuteur ne sonne que si cette appli est à l\'écran.')
       ]),
       sectionCouleur(),
+      sectionEffet(),
       sectionPartage(),
       sectionVersion()
     ];
@@ -1752,7 +1883,7 @@
       var essai = 'cuisine-essai-' + r[1];
       if (!demandee && Date.now() - (+sessionStorage.getItem(essai) || 0) < 10 * MINUTE) { return; }
       sessionStorage.setItem(essai, Date.now());
-      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'app.js'].map(function (f) {
+      return Promise.all(['./', 'index.html', 'style.css', 'recettes.js', 'qrcode.js', 'couleurs.js', 'app.js'].map(function (f) {
         return fetch(f, { cache: 'reload' });
       })).then(function () { location.reload(); });
     }).catch(function () {
