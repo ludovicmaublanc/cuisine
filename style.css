@@ -217,8 +217,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .recettes { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); grid-gap: 10px; }
 .recettes button { width: 100%; min-height: 0; padding: 21px 18px; background: var(--surface); }
 .recettes span { display: block; }
-.recette-titre { font: 600 30px/1.15 "Barlow Condensed", sans-serif; margin-bottom: 4px; }
-.recettes .doux { font-size: 17px; }
+/* Hauteur fixe de deux lignes (trois en petit, voir ajusterTitres) : tous les blocs sont identiques. */
+.recette-titre { font: 600 26px/1.15 "Barlow Condensed", sans-serif; height: 64px; margin-bottom: 4px; overflow: hidden; }
+.recettes .doux { font-size: 17px; white-space: nowrap; }
 .fiche .entete { margin-bottom: 0; }
 .deux.recette > .ingredients { flex: 0 0 218px; }
 .portions { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }

@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 37; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 38; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -261,6 +261,18 @@
   }
   window.addEventListener('resize', ajusterNoms);
   window.addEventListener('load', ajusterNoms);
+
+  // Dans la liste des recettes, tous les blocs ont la même taille : un titre trop long pour sa place est écrit plus petit.
+  function ajusterTitres() {
+    var titres = [].slice.call(document.querySelectorAll('.recettes .recette-titre'));
+    titres.forEach(function (el) { el.style.fontSize = ''; });
+    for (var taille = 24; taille >= 18 && titres.length; taille -= 2) {
+      titres = titres.filter(function (el) { return el.scrollHeight > el.clientHeight; });
+      titres.forEach(function (el) { el.style.fontSize = taille + 'px'; });
+    }
+  }
+  window.addEventListener('resize', ajusterTitres);
+  window.addEventListener('load', ajusterTitres);
 
   function dessinerMinuteurs() {
     // Ceux qui sonnent passent devant, pour ne jamais être cachés par le défilement.
@@ -582,6 +594,7 @@
     placerRoulettes = null;
     remplir($('vue'), VUES[ecran.nom]());
     if (placerRoulettes) { placerRoulettes(); }
+    ajusterTitres();
   }
 
   /* ---------- Listes à cocher ---------- */
@@ -920,6 +933,7 @@
         : categorie && !listes[categorie].length ? 'Aucune recette dans « ' + categorie + ' » pour le moment.'
         : categorie ? 'Aucune recette ne correspond dans « ' + categorie + ' ».' : 'Aucune recette ne correspond à cette recherche.'),
       !visibles.length && categorie && listes[categorie].length > 0 && h('button', { type: 'button', classe: 'discret', clic: function () { choisir(''); } }, 'Chercher dans toutes les recettes')]);
+      ajusterTitres();
     }
     lister();
     return [h('section', {}, [
