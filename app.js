@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 42; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 43; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';

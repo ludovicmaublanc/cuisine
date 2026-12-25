@@ -293,7 +293,8 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ouvert h2 svg { transform: rotate(180deg); }
 .repli-contenu { padding: 2px 18px 18px; }
 .repli-contenu > p { max-width: 34em; margin-bottom: 10px; }
-.repli .sonneries button { background: var(--fond); }
+.sonneries { flex-wrap: nowrap; }
+.repli .sonneries button { flex: 1 1 auto; min-width: 0; padding: 0 6px; text-align: center; white-space: nowrap; background: var(--fond); }
 .repli .sonneries [aria-checked="true"] { background: var(--email); color: var(--sur-email, #fff); }
 .nuit .repli .sonneries [aria-checked="true"] { background: var(--email-clair); }
 .sources { margin-top: 18px; }
