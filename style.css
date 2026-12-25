@@ -390,6 +390,8 @@ html[data-effet="relief"] .nuit { --tranche: rgba(0,0,0,.6); --tranche-forte: rg
 .video-actions { flex: none; display: flex; margin-top: 10px; }
 .video-actions button { flex: 1 1 auto; text-align: center; font-weight: 600; border: 2px solid currentColor; }
 .video-actions button + button { margin-left: 10px; }
+.video-details:empty { display: none; }
+.video-details { flex: none; margin: 8px 0 0; font-size: 14px; line-height: 1.35; }
 .hors-ecran { position: fixed; left: -200px; top: 0; width: 1px; height: 1px; opacity: 0; }
 
 /* iPad à la verticale */

@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 35; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 36; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1255,6 +1255,34 @@
     afficher();
   }
 
+  // Résumé technique d'une vidéo MP4 ou QuickTime, à lire quand l'iPad ne l'affiche pas.
+  function decrireVideo(f, lecteur) {
+    var o = new Uint8Array(f.contenu);
+    var vue = new DataView(f.contenu);
+    function nom(i) { return String.fromCharCode(o[i], o[i + 1], o[i + 2], o[i + 3]); }
+    var blocs = [], formats = [];
+    for (var i = 0; i + 16 <= o.length && blocs.length < 12;) {
+      var taille = vue.getUint32(i);
+      if (taille === 1) { taille = vue.getUint32(i + 8) * 4294967296 + vue.getUint32(i + 12); }
+      if (taille === 0) { taille = o.length - i; }
+      if (taille < 8) { break; }
+      blocs.push(nom(i + 4) + (i + taille > o.length ? ' coupé' : ''));
+      if (nom(i + 4) === 'moov') {
+        for (var j = i + 8; j < Math.min(i + taille, o.length) - 8; j++) {
+          var n = nom(j);
+          if (n === 'avcC') { formats.push('avcC ' + o[j + 5] + '/' + o[j + 7]); }
+          else if (/^(avc1|avc3|hvc1|hev1|dvh1|dvhe|av01|vp09|mp4a)$/.test(n) && formats.indexOf(n) < 0) { formats.push(n); }
+        }
+      }
+      i += taille;
+    }
+    return [
+      Math.round(o.length / 1048576) + ' Mo', f.type, nom(8).trim(), blocs.join(' '), formats.join(' ') || 'format inconnu',
+      lecteur.videoWidth + 'x' + lecteur.videoHeight, Math.round(lecteur.duration || 0) + ' s',
+      'état ' + lecteur.readyState + '/' + lecteur.networkState, 'erreur ' + (lecteur.error ? lecteur.error.code : 0)
+    ].join(', ');
+  }
+
   function ouvrirVideo(r) {
     surVideos('readonly', function (v) { return v.get(r.id); }).then(function (f) {
       if (!f) {
@@ -1269,13 +1297,16 @@
       adresseVideo = URL.createObjectURL(new Blob([f.contenu], { type: f.type }));
       var lecteur = h('video', { controls: '', playsinline: '', src: adresseVideo, 'aria-label': 'Vidéo de ' + r.titre });
       lecteur.addEventListener('error', function () { dire('L\'iPad ne sait pas lire ce format de vidéo.'); });
+      var details = h('p', { classe: 'video-details' });
       $('plaque').className = 'avec-video';
       remplir($('video'), [
         lecteur,
         h('div', { classe: 'video-actions' }, [
-          h('button', { type: 'button', clic: fermerVideo }, 'Fermer la vidéo'),
-          h('button', { type: 'button', clic: function () { retirerVideo(r); } }, 'Retirer')
-        ])
+          h('button', { type: 'button', clic: fermerVideo }, 'Fermer'),
+          h('button', { type: 'button', clic: function () { retirerVideo(r); } }, 'Retirer'),
+          h('button', { type: 'button', clic: function () { details.textContent = 'À envoyer à Claude : ' + decrireVideo(f, lecteur); } }, 'Détails')
+        ]),
+        details
       ]);
       afficher();
     }).catch(function () { dire('Vidéo illisible pour le moment. Réessaie.'); });
