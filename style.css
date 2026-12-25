@@ -218,8 +218,9 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .deux.recette > .ingredients { flex: 0 0 218px; }
 .portions { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-weight: 600; }
 .portions button { width: 48px; padding: 0; text-align: center; background: var(--surface); font-size: 26px; }
-.calories { margin: 0 0 8px; line-height: 1.35; }
-.calories.doux { margin: 14px 0 0; font-size: 16px; }
+.bulle { padding: 7px 14px; border: 2px solid var(--action, var(--email)); border-radius: 22px; font-size: 17px; line-height: 1.25; white-space: nowrap; }
+.bulle.vide { border-color: var(--joint); color: var(--encre-douce); }
+.calories { margin: 14px 0 0; font-size: 16px; }
 .ingredients li { padding: 9px 0; border-bottom: 1px solid var(--joint); }
 .ingredients .plein { margin-top: 16px; }
 .etapes li { margin-bottom: 20px; }

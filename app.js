@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 32; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 33; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1012,19 +1012,22 @@
     return s;
   }
 
-  // Le chiffre va au-dessus des ingrédients, les précisions dessous.
+  // La bulle va en haut de la fiche, les précisions sous les ingrédients.
   function calories(r) {
     var e = CALORIES.estimer(r.ingredients, r.portions);
     var noms = e.oublis.slice(0, 4).map(function (o) { return o.charAt(0).toLowerCase() + o.slice(1); }).join(', ') + (e.oublis.length > 4 ? '…' : '');
     if (e.parPortion === null) {
-      return { note: noms && h('p', { classe: 'calories doux' }, 'Calories non estimées, il manque la quantité de : ' + noms) };
+      return {
+        bulle: h('span', { classe: 'bulle vide' }, 'Calories inconnues'),
+        note: noms && h('p', { classe: 'calories doux' }, 'Pour les calories, il manque la quantité de : ' + noms)
+      };
     }
+    var note = (noms ? 'Calories non comptées : ' + noms + '. ' : '') + (e.parPortion >= 1200 ? 'Calories élevées, vérifie le nombre de portions.' : '');
     return {
-      chiffre: h('p', { classe: 'calories' }, [
-        h('strong', {}, (e.partiel ? 'Au moins ' : 'Environ ') + String(e.parPortion).replace(/(\d)(\d{3})$/, '$1\u00a0$2') + '\u00a0kcal'), ' par portion'
+      bulle: h('span', { classe: 'bulle' }, [
+        h('strong', {}, (e.partiel ? 'Au moins ' : '') + String(e.parPortion).replace(/(\d)(\d{3})$/, '$1\u00a0$2') + '\u00a0kcal'), ' / portion'
       ]),
-      note: h('p', { classe: 'calories doux' }, (noms ? 'Calories non comptées : ' + noms + '. ' : '') +
-        (e.parPortion >= 1200 ? 'Total élevé, vérifie le nombre de portions. ' : '') + 'Estimation d\'après la table Ciqual 2025 de l\'Anses.')
+      note: note && h('p', { classe: 'calories doux' }, note.trim())
     };
   }
 
@@ -1038,7 +1041,7 @@
     }
     return [h('section', { classe: 'fiche' }, [
       h('div', { classe: 'entete' }, [
-        h('button', { type: 'button', classe: 'discret', clic: function () { aller('recettes'); } }, 'Toutes les recettes'),
+        kcal.bulle,
         h('div', { classe: 'entete-actions' }, [
           h('button', {
             type: 'button', classe: 'discret favori' + (r.favori ? ' actif' : ''),
@@ -1061,7 +1064,6 @@
             h('span', {}, enCours.portions + (enCours.portions > 1 ? ' portions' : ' portion')),
             h('button', { type: 'button', clic: portions(1), 'aria-label': 'Une portion de plus' }, '+')
           ]),
-          kcal.chiffre,
           h('ul', {}, lignes.map(function (l) { return h('li', {}, INGREDIENTS.avecOeufs(l)); })),
           h('button', {
             type: 'button', classe: 'plein large',
@@ -2036,6 +2038,7 @@
     return h('section', {}, [
       h('h2', {}, 'Mise à jour'),
       h('p', {}, 'Version ' + VERSION),
+      h('p', { classe: 'doux' }, 'Calories : valeurs de la table Ciqual 2025 de l\'Anses.'),
       h('p', { classe: 'aide' }, 'Les mises à jour arrivent toutes seules quand l\'iPad est connecté au Wi-Fi.'),
       h('button', { type: 'button', classe: 'plein', clic: function () { chercherMiseAJour(true); } }, 'Chercher une mise à jour')
     ]);
