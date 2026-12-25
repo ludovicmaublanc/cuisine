@@ -181,6 +181,7 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 /* Recettes */
 .categories { margin: 0 -4px 12px; }
+.categories.acces { margin-bottom: 0; }
 .categories [aria-pressed="true"] { background: var(--email); color: #fff; }
 .nuit .categories [aria-pressed="true"] { background: var(--email-clair); }
 .combien { margin-left: 8px; font-size: 17px; opacity: .75; font-variant-numeric: tabular-nums; }

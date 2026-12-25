@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 19; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 20; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -44,6 +44,7 @@
     d.videos = d.videos || {}; // id de recette : 1 ; les fichiers sont dans IndexedDB
     d.envois = d.envois || {}; // vidéos attendues du téléphone : { place: { recette, cle, le } }
     d.partage = d.partage || { code: '', lu: '', recues: {} };
+    d.partage.reclassees = d.partage.reclassees || {}; // id de recette : dernier classement reçu
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
     return d;
   }
@@ -700,7 +701,7 @@
     return donnees.recettes.filter(function (r) { return r.id === id; })[0];
   }
 
-  var CATEGORIES = ['Plats', 'Accompagnements', 'Apéro', 'Desserts', 'Pains', 'Airfryer', 'Cocktails'];
+  var CATEGORIES = ['Plats', 'Accompagnements', 'Apéro', 'Desserts', 'Glaces', 'Pains', 'Airfryer', 'Jus de fruits', 'Cocktails'];
   var recherche = '';
   var FAVORIS = 'Favoris';
   var DERNIERS = 'Derniers ajouts';
@@ -726,14 +727,13 @@
 
   function vueRecettes() {
     var triees = donnees.recettes.slice().sort(function (a, b) { return a.titre.localeCompare(b.titre, 'fr'); });
-    var utiles = CATEGORIES.filter(function (c) { return triees.some(function (r) { return estDans(r, c); }); });
     var listes = {};
     listes[''] = triees;
     listes[FAVORIS] = triees.filter(function (r) { return r.favori; });
     listes[DERNIERS] = derniers();
-    utiles.forEach(function (c) { listes[c] = triees.filter(function (r) { return estDans(r, c); }); });
-    if (!listes[categorie]) { categorie = ''; }
+    CATEGORIES.forEach(function (c) { listes[c] = triees.filter(function (r) { return estDans(r, c); }); });
     var zone = h('div', {});
+    var acces = h('div', { classe: 'puces categories acces', role: 'group', 'aria-label': 'Accès rapide' });
     var puces = h('div', { classe: 'puces categories', role: 'group', 'aria-label': 'Catégories' });
     var champ = h('input', {
       type: 'search', classe: 'chercher', valeur: recherche, autocomplete: 'off', autocorrect: 'off',
@@ -741,12 +741,16 @@
     });
     champ.addEventListener('input', function () { recherche = champ.value; lister(); });
     function choisir(nom) { categorie = nom; lister(); }
-    function lister() {
-      remplir(puces, ['', FAVORIS, DERNIERS].concat(utiles).map(function (c) {
+    function boutons(noms) {
+      return noms.map(function (c) {
         return h('button', {
           type: 'button', 'aria-pressed': c === categorie ? 'true' : 'false', clic: function () { choisir(c); }
         }, [c === FAVORIS && etoile(20), c || 'Toutes', h('span', { classe: 'combien' }, listes[c].length)]);
-      }));
+      });
+    }
+    function lister() {
+      remplir(acces, boutons(['', FAVORIS, DERNIERS]));
+      remplir(puces, boutons(CATEGORIES));
       var mots = triees.length > 8 ? simplifier(recherche).split(/\s+/).filter(Boolean) : [];
       var visibles = listes[categorie].filter(function (r) {
         var texte = simplifier(r.titre + ' ' + r.ingredients.join(' '));
@@ -760,6 +764,7 @@
       })) : h('p', { classe: 'vide' }, !triees.length
         ? 'Aucune recette. Appuie sur « Nouvelle recette » pour écrire la première.'
         : categorie === FAVORIS && !listes[FAVORIS].length ? 'Aucun favori pour le moment. Ouvre une recette, puis appuie sur « Mettre en favori ».'
+        : categorie && !listes[categorie].length ? 'Aucune recette dans « ' + categorie + ' » pour le moment.'
         : categorie ? 'Aucune recette ne correspond dans « ' + categorie + ' ».' : 'Aucune recette ne correspond à cette recherche.'),
       !visibles.length && categorie && listes[categorie].length > 0 && h('button', { type: 'button', classe: 'discret', clic: function () { choisir(''); } }, 'Chercher dans toutes les recettes')]);
     }
@@ -773,6 +778,7 @@
         ])
       ]),
       triees.length > 8 && champ,
+      triees.length > 0 && acces,
       triees.length > 0 && puces,
       zone
     ])];
@@ -1358,22 +1364,33 @@
 
   // Ajoute les recettes jamais reçues. Celles modifiées ou supprimées sur l'iPad ne reviennent pas.
   // Les recettes reçues avant la version 9 n'avaient pas de catégorie : elles la prennent ici.
+  // Une recette reclassée porte ses anciennes catégories (« avant ») : le nouveau classement s'applique une fois,
+  // et seulement si l'ancien n'a pas été changé sur l'iPad.
   function recevoirRecettes(nouveauCode) {
     var code = nouveauCode || donnees.partage.code;
     if (!code) { return Promise.resolve(0); }
     return chercherJson('recettes-partagees.json').then(function (paquet) {
-      // « c: » distingue un envoi déjà lu par une version sans catégories, à relire une fois.
-      var marque = 'c:' + paquet.iv;
+      // Changer ce début fait relire une fois un envoi déjà lu par une version plus ancienne.
+      var marque = 'd:' + paquet.iv;
       if (!nouveauCode && marque === donnees.partage.lu) { return 0; }
       return dechiffrer(paquet, code).catch(function () { throw new Error('code'); }).then(function (liste) {
         var ajoutees = liste.filter(function (r) { return !donnees.partage.recues[r.id]; });
         ajoutees.forEach(function (r) {
           donnees.partage.recues[r.id] = 1;
-          if (!trouverRecette(r.id)) { r.change = Date.now(); donnees.recettes.push(r); }
+          if (!trouverRecette(r.id)) {
+            if (r.avant) { donnees.partage.reclassees[r.id] = r.categories.join(); delete r.avant; }
+            r.change = Date.now();
+            donnees.recettes.push(r);
+          }
         });
         var classees = liste.filter(function (r) {
           var locale = trouverRecette(r.id);
-          if (!locale || locale.categories || !r.categories) { return false; }
+          if (!locale || !r.categories) { return false; }
+          var classement = r.categories.join();
+          var reclassee = r.avant && donnees.partage.reclassees[r.id] !== classement;
+          if (reclassee) { donnees.partage.reclassees[r.id] = classement; }
+          var intacte = reclassee && locale.categories && locale.categories.slice().sort().join() === r.avant.slice().sort().join();
+          if (locale.categories && !intacte) { return false; }
           locale.categories = r.categories;
           return true;
         });
