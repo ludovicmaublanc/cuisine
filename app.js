@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 46; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 47; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -911,14 +911,9 @@
   var DERNIERS = 'Derniers ajouts';
   var categorie = ''; // FAVORIS, DERNIERS ou une des CATEGORIES ; vide : toutes les recettes
 
-  // Les 10 dernières recettes ajoutées ou modifiées (« change »), la plus récente en premier.
-  // Avant la version 19 la date n'était pas gardée : les recettes avec vidéo passent alors devant, puis les dernières arrivées.
-  function derniers() {
-    function date(r) { return r.change || (donnees.videos[r.id] ? 1 : 0); }
-    return donnees.recettes.map(function (r, i) { return { recette: r, place: i }; }).sort(function (a, b) {
-      return date(b.recette) - date(a.recette) || b.place - a.place;
-    }).slice(0, 10).map(function (x) { return x.recette; });
-  }
+  // Toutes les recettes, la dernière arrivée en premier. Une recette reçue ou créée est toujours rangée à la fin
+  // de donnees.recettes : l'ordre inverse suffit, et modifier une vieille recette ne la fait pas remonter.
+  function derniers() { return donnees.recettes.slice().reverse(); }
 
   function estDans(r, nom) { return (r.categories || []).indexOf(nom) >= 0; }
 
@@ -1211,7 +1206,6 @@
         cible.ingredients = lignes(ingredients);
         cible.etapes = lignes(etapes);
         cible.categories = choisies;
-        cible.change = Date.now();
         delete cible.aVerifier;
         if (!r) { donnees.recettes.push(cible); }
         garder();
@@ -1285,7 +1279,6 @@
   function garderVideo(r, type, contenu) {
     return surVideos('readwrite', function (v) { return v.put({ type: type || 'video/mp4', contenu: contenu }, r.id); }).then(function () {
       donnees.videos[r.id] = 1;
-      r.change = Date.now();
       garder();
       dire('Vidéo ajoutée à « ' + r.titre + ' »');
     });
@@ -1636,7 +1629,6 @@
       ['titre', 'ingredients', 'etapes', 'portions', 'traduite'].forEach(function (k) { connue[k] = r[k]; });
       if (!(connue.categories || []).length) { connue.categories = CLASSEMENT.choisir(r); }
       connue.aVerifier = 1;
-      connue.change = Date.now();
       return connue;
     }
     r.id = 'ig-' + p.code;
@@ -1644,7 +1636,6 @@
     r.source = 'https://www.instagram.com/reel/' + p.code + '/';
     if (p.auteur) { r.auteur = '@' + p.auteur; }
     r.aVerifier = 1;
-    r.change = Date.now();
     donnees.recettes.push(r);
     return r;
   }
@@ -1950,7 +1941,6 @@
           donnees.partage.recues[r.id] = 1;
           if (!trouverRecette(r.id)) {
             if (r.avant) { donnees.partage.reclassees[r.id] = r.categories.join(); delete r.avant; }
-            r.change = Date.now();
             donnees.recettes.push(r);
           }
         });
