@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 48; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 49; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -1540,6 +1540,15 @@
      faute de place, elle attend qu'une vidéo soit retirée ; sinon elle espace ses essais, puis s'arrête. */
   var ATTENTES = [1, 5, 30, 120, 360]; // minutes avant l'essai suivant
 
+  // Le 28 décembre 2026, l'iPad refusait toute écriture depuis des heures ; recharger la page a suffi à tout débloquer.
+  var rechargerBientot = false;
+
+  function rechargerSiBesoin() {
+    if (!rechargerBientot || occupe() || Date.now() - (+sessionStorage.getItem('cuisine-recharge') || 0) < HEURE / 2) { return; }
+    sessionStorage.setItem('cuisine-recharge', Date.now());
+    location.reload();
+  }
+
   function estBloque(e) { return !!e.echec || Date.now() < (e.apres || 0); }
 
   function relancer(e) { delete e.echec; delete e.apres; e.essais = 0; }
@@ -1552,7 +1561,10 @@
     if (taille) { envoi.taille = taille; }
     if (plein) { envoi.echec = 'place'; }
     else if (envoi.essais > ATTENTES.length) { envoi.echec = 'essais'; }
-    else { envoi.apres = Date.now() + (coupure && envoi.essais === 1 ? 0 : ATTENTES[envoi.essais - 1]) * MINUTE; }
+    else {
+      if (!coupure) { rechargerBientot = true; }
+      envoi.apres = Date.now() + (coupure && envoi.essais === 1 ? 0 : ATTENTES[envoi.essais - 1]) * MINUTE;
+    }
     garder();
     dire(plein ? 'Plus de place pour la vidéo de « ' + r.titre + ' ». Retire une vidéo dans Réglages.'
       : (coupure ? 'Réception de la vidéo interrompue. ' : 'La vidéo de « ' + r.titre + ' » n\'a pas pu être enregistrée. ') + (envoi.echec ? 'Ouvre la recette pour réessayer.' : 'Nouvel essai plus tard.'));
@@ -2473,6 +2485,7 @@
   setInterval(recevoirEnSilence, 2 * MINUTE);
   setInterval(function () { chercherMiseAJour(); }, 2 * MINUTE);
   setInterval(verifierEnvois, 5000);
+  setInterval(rechargerSiBesoin, 5000);
   classerPartages();
   recevoirPartages();
   setInterval(recevoirPartages, MINUTE);
