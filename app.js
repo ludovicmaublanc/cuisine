@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 47; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 48; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -54,8 +54,8 @@
     d.couleur = d.couleur || 'bleu'; // ou 'perso', avec d.teinte
     d.teinte = d.teinte || null;
     d.effet = d.effet || 'aucun';
-    d.videos = d.videos || {}; // id de recette : 1 ; les fichiers sont dans IndexedDB
-    d.envois = d.envois || {}; // vidéos attendues du téléphone : { place: { recette, cle, le } }, sans cle pour un réel partagé
+    d.videos = d.videos || {}; // id de recette : taille en octets, ou 1 si elle n'est pas encore mesurée ; les fichiers sont dans IndexedDB
+    d.envois = d.envois || {}; // vidéos attendues du téléphone : { place: { recette, cle, le } }, sans cle pour un réel partagé ; essais, apres et echec si la réception échoue
     d.partage = d.partage || { code: '', lu: '', recues: {} };
     d.partage.reclassees = d.partage.reclassees || {}; // id de recette : dernier classement reçu
     if (d.nuitAuto === undefined) { d.nuitAuto = true; }
@@ -1047,6 +1047,7 @@
         }
       }, ajoutVideo === r.id ? 'Ajout de la vidéo…' : 'Ajouter une vidéo'),
       !donnees.videos[r.id] && enCours.ajout && panneauEnvoi(r),
+      !donnees.videos[r.id] && panneauBloque(r),
       ouverte && h('div', { classe: 'publication' }, [
         dessinerCode(r.source),
         h('div', {}, [
@@ -1255,10 +1256,14 @@
       base.onupgradeneeded = function () { base.result.createObjectStore('videos'); };
       base.onerror = function () { echec(base.error); };
       base.onsuccess = function () {
-        var t = base.result.transaction('videos', mode);
-        var demande = operation(t.objectStore('videos'));
+        var demande, t;
+        function rater(e) { base.result.close(); echec(e || new Error('écriture')); }
+        try {
+          t = base.result.transaction('videos', mode);
+          demande = operation(t.objectStore('videos'));
+        } catch (e) { rater(e); return; }
         t.oncomplete = function () { base.result.close(); ok(demande.result); };
-        t.onabort = t.onerror = function () { base.result.close(); echec(t.error); };
+        t.onabort = t.onerror = function () { rater(demande.error || t.error); };
       };
     });
   }
@@ -1278,7 +1283,7 @@
 
   function garderVideo(r, type, contenu) {
     return surVideos('readwrite', function (v) { return v.put({ type: type || 'video/mp4', contenu: contenu }, r.id); }).then(function () {
-      donnees.videos[r.id] = 1;
+      donnees.videos[r.id] = contenu.byteLength;
       garder();
       dire('Vidéo ajoutée à « ' + r.titre + ' »');
     });
@@ -1302,7 +1307,7 @@
     }).catch(function () {
       ajoutVideo = null;
       afficher();
-      dire('Vidéo non enregistrée. L\'iPad manque peut-être de place.');
+      dire('Vidéo non enregistrée. S\'il n\'y a plus de place, retire une vidéo dans Réglages.');
     });
   }
 
@@ -1372,12 +1377,32 @@
   }
 
   function retirerVideo(r) {
+    var taille = donnees.videos[r.id];
     delete donnees.videos[r.id];
     garder();
-    fermerVideo();
-    dire('Vidéo retirée de « ' + r.titre + ' »', function () { donnees.videos[r.id] = 1; garder(); afficher(); });
-    // Le fichier est effacé une fois passé le temps d'annuler.
-    setTimeout(function () { if (!donnees.videos[r.id]) { oublierFichier(r.id); } }, 9000);
+    if (videoOuverte === r.id) { fermerVideo(); } else { afficher(); }
+    dire('Vidéo retirée de « ' + r.titre + ' »', function () { donnees.videos[r.id] = taille; garder(); afficher(); });
+    // Le fichier est effacé une fois passé le temps d'annuler. La place libérée sert aux vidéos en attente.
+    setTimeout(function () {
+      if (!donnees.videos[r.id]) { oublierFichier(r.id).then(function () { profiterDeLaPlace(taille); }); }
+    }, 9000);
+  }
+
+  function enMo(octets) { return Math.max(1, Math.round(octets / 1048576)) + ' Mo'; }
+
+  // Les vidéos enregistrées avant la version 48 n'ont pas de taille connue : elles sont lues une par une, sans se presser.
+  var mesure = false;
+
+  function mesurerVideos() {
+    var id = Object.keys(donnees.videos).filter(function (i) { return donnees.videos[i] === 1; })[0];
+    if (!id || mesure || reception) { return; }
+    mesure = true;
+    surVideos('readonly', function (v) { return v.get(id); }).then(function (f) {
+      if (f) { donnees.videos[id] = f.contenu.byteLength; } else { delete donnees.videos[id]; }
+      garder();
+      mesure = false;
+      if (ecran.nom === 'reglages' && donnees.deplies.videos) { afficher(); setTimeout(mesurerVideos, 1000); }
+    }).catch(function () { mesure = false; });
   }
 
   // Efface les vidéos des recettes supprimées depuis le dernier démarrage.
@@ -1511,6 +1536,63 @@
     });
   }
 
+  /* Une vidéo qui ne peut pas être enregistrée reste sur le serveur. L'appli ne la retélécharge pas sans fin :
+     faute de place, elle attend qu'une vidéo soit retirée ; sinon elle espace ses essais, puis s'arrête. */
+  var ATTENTES = [1, 5, 30, 120, 360]; // minutes avant l'essai suivant
+
+  function estBloque(e) { return !!e.echec || Date.now() < (e.apres || 0); }
+
+  function relancer(e) { delete e.echec; delete e.apres; e.essais = 0; }
+
+  function noterEchec(envoi, r, erreur, taille) {
+    var nom = String(erreur && (erreur.name + ' ' + erreur.message) || 'inconnue');
+    var plein = /quota|space/i.test(nom);
+    var coupure = !taille; // la vidéo n'est même pas arrivée : le Wi-Fi a pu sauter un instant
+    envoi.essais = (envoi.essais || 0) + 1;
+    if (taille) { envoi.taille = taille; }
+    if (plein) { envoi.echec = 'place'; }
+    else if (envoi.essais > ATTENTES.length) { envoi.echec = 'essais'; }
+    else { envoi.apres = Date.now() + (coupure && envoi.essais === 1 ? 0 : ATTENTES[envoi.essais - 1]) * MINUTE; }
+    garder();
+    dire(plein ? 'Plus de place pour la vidéo de « ' + r.titre + ' ». Retire une vidéo dans Réglages.'
+      : (coupure ? 'Réception de la vidéo interrompue. ' : 'La vidéo de « ' + r.titre + ' » n\'a pas pu être enregistrée. ') + (envoi.echec ? 'Ouvre la recette pour réessayer.' : 'Nouvel essai plus tard.'));
+    // La raison exacte aide à réparer : elle part dans les journaux du serveur, sans le nom de la recette.
+    var ids = Object.keys(donnees.videos);
+    cleAcces().then(function (cle) {
+      return appeler({
+        action: 'probleme', acces: cle, version: VERSION, erreur: nom, taille: taille || 0, videos: ids.length,
+        occupe: ids.reduce(function (n, i) { return n + donnees.videos[i]; }, 0)
+      });
+    }).catch(function () {});
+  }
+
+  // Relance les vidéos en attente qui tiennent dans la place libérée ; la première seulement si cette place est inconnue.
+  function profiterDeLaPlace(octets) {
+    var reste = octets > 1 ? octets : 0;
+    Object.keys(donnees.envois).forEach(function (p) {
+      var e = donnees.envois[p];
+      if (e.echec !== 'place') { return; }
+      if (reste ? (e.taille || 0) > reste : octets !== 1) { return; }
+      relancer(e);
+      if (reste) { reste -= e.taille || reste; }
+      else { octets = 0; }
+    });
+    garder();
+    afficherSiLibre();
+  }
+
+  function envoiBloque(r) {
+    return Object.keys(donnees.envois).map(function (p) { return donnees.envois[p]; }).filter(function (e) { return e.recette === r.id && estBloque(e); })[0];
+  }
+
+  function panneauBloque(r) {
+    var e = envoiBloque(r);
+    return e && h('p', { classe: 'doux video-attente' }, [
+      e.echec === 'place' ? 'La vidéo est arrivée, mais il n\'y a plus de place pour l\'enregistrer. Retire une vidéo dans Réglages. ' : 'La vidéo est arrivée, mais l\'iPad n\'a pas pu l\'enregistrer. ',
+      h('button', { type: 'button', classe: 'discret', clic: function () { relancer(e); garder(); dernierEtat = 0; verifierEnvois(); afficher(); } }, 'Réessayer')
+    ]);
+  }
+
   function recevoirVideo(place, adresse) {
     var envoi = donnees.envois[place];
     var r = envoi && trouverRecette(envoi.recette);
@@ -1518,18 +1600,20 @@
     reception = true;
     etapeReception = 'La vidéo arrive…';
     afficherSiLibre();
+    var taille = 0;
     return telecharger(adresse).then(function (tampon) {
+      taille = tampon.byteLength;
       direReception('Enregistrement de la vidéo…');
       return (envoi.cle ? ouvrirEnvoi(tampon, envoi.cle) : ouvrirPartage(tampon)).catch(function () { throw new Error('illisible'); });
     }).then(function (v) { return garderVideo(r, v.type, v.contenu); }).then(function () {
       oublierEnvoi(place);
       if (enCours.id === r.id) { enCours.ajout = false; }
     }).catch(function (e) {
-      if (e.message === 'illisible') {
+      if (e && e.message === 'illisible') {
         oublierEnvoi(place);
         dire(envoi.cle ? 'La vidéo reçue est abîmée. Affiche un nouveau code et renvoie-la.' : 'La vidéo de « ' + r.titre + ' » n\'a pas pu être lue. Partage à nouveau le réel.');
       } else {
-        dire('Réception de la vidéo interrompue. Nouvel essai dans un instant.');
+        noterEchec(envoi, r, e, taille);
       }
     }).then(function () { reception = false; afficherSiLibre(); });
   }
@@ -1537,13 +1621,15 @@
   // Toutes les 5 s tant qu'un code vient d'être affiché, sinon de loin en loin.
   // L'appel quotidien sans envoi évite la mise en pause du stockage gratuit après une semaine.
   function verifierEnvois() {
-    var places = Object.keys(donnees.envois);
+    // Le serveur garde une vidéo 7 jours au plus.
+    Object.keys(donnees.envois).forEach(function (p) { if (Date.now() - donnees.envois[p].le > 8 * 24 * HEURE) { delete donnees.envois[p]; } });
+    var places = Object.keys(donnees.envois).filter(function (p) { return !estBloque(donnees.envois[p]); });
     var recent = places.some(function (p) { return Date.now() - donnees.envois[p].le < HEURE / 2; });
     var delai = recent ? 4000 : places.length ? 5 * MINUTE : 24 * HEURE;
     if (!donnees.partage.code || document.hidden || verification || Date.now() - Math.max(dernierEtat, places.length ? 0 : donnees.eveil || 0) < delai) { return; }
     verification = true;
     dernierEtat = Date.now();
-    appeler({ action: 'etat', places: places }).then(function (rep) {
+    appeler({ action: 'etat', version: VERSION, places: places }).then(function (rep) {
       if (!places.length) { donnees.eveil = Date.now(); garder(); }
       rep.expirees.forEach(function (p) { delete donnees.envois[p]; });
       if (rep.expirees.length) { garder(); }
@@ -2267,6 +2353,29 @@
     });
   }
 
+  // Les plus lourdes d'abord : ce sont celles qui libèrent le plus de place.
+  function sectionVideos() {
+    var recettes = donnees.recettes.filter(function (r) { return donnees.videos[r.id]; })
+      .sort(function (a, b) { return donnees.videos[b.id] - donnees.videos[a.id]; });
+    var enAttente = Object.keys(donnees.envois).filter(function (p) { return donnees.envois[p].echec; }).length;
+    if (!recettes.length && !enAttente) { return null; }
+    var total = recettes.reduce(function (n, r) { return n + donnees.videos[r.id]; }, 0);
+    var inconnues = recettes.some(function (r) { return donnees.videos[r.id] === 1; });
+    var resume = recettes.length + (recettes.length > 1 ? ' vidéos' : ' vidéo') + (inconnues ? '' : ', ' + enMo(total)) + (enAttente ? ', ' + enAttente + ' en attente' : '');
+    return categorieReglages('videos', 'Vidéos', resume, function () {
+      if (inconnues) { setTimeout(mesurerVideos, 500); }
+      return [
+        h('p', {}, enAttente ? 'Retire une vidéo pour faire de la place : celles qui attendent s\'enregistreront ensuite toutes seules. La recette reste.' : 'L\'iPad limite la place des vidéos. Tu peux en retirer ici, la recette reste.'),
+        h('div', { classe: 'villes' }, recettes.map(function (r) {
+          return h('div', { classe: 'ville' }, [
+            h('p', { classe: 'video-ligne' }, [h('span', {}, r.titre), h('span', { classe: 'doux' }, donnees.videos[r.id] === 1 ? 'Calcul…' : enMo(donnees.videos[r.id]))]),
+            h('button', { type: 'button', classe: 'discret', 'aria-label': 'Retirer la vidéo de ' + r.titre, clic: function () { retirerVideo(r); } }, 'Retirer')
+          ]);
+        }))
+      ];
+    });
+  }
+
   function vueReglages() {
     return [
       sectionVersion(),
@@ -2275,6 +2384,7 @@
       sectionSonnerie(),
       sectionCouleur(),
       sectionEffet(),
+      sectionVideos(),
       sectionPartage(),
       h('p', { classe: 'aide sources' }, 'Calories : valeurs de la table Ciqual 2025 de l\'Anses.')
     ];

@@ -6,6 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2.50.0';
 const ORIGINE = 'https://ludovicmaublanc.github.io';
 const MAX_ATTENTE = 15; // envois en attente à la fois : 15 x 50 Mo tiennent dans le stockage gratuit
 const ATTENTE_TRADUCTION = 10 * 60 * 1000; // l'iPhone traduit la légende après avoir envoyé la vidéo ; ensuite, elle part telle quelle
+const VERSION_MIN = 48; // avant, l'iPad retéléchargeait sans fin une vidéo qu'il n'arrivait pas à enregistrer
 const PLACE = /^[A-Za-z0-9_-]{22}$/;
 
 const cle = Deno.env.get('SUPABASE_SECRET_KEYS')
@@ -87,6 +88,7 @@ const ACTIONS: Record<string, (d: any) => Promise<Response>> = {
   // iPad : savoir quelles vidéos sont arrivées. Sans place, l'appel garde seulement le projet éveillé.
   async etat(d) {
     const places = (Array.isArray(d.places) ? d.places : []).filter((p: unknown) => typeof p === 'string' && PLACE.test(p)).slice(0, MAX_ATTENTE);
+    if (places.length && !(Number(d.version) >= VERSION_MIN)) return reponse({ erreur: 'version' }, 503);
     const valides = await valables(places);
     const arrivees: Record<string, string> = {};
     for (const p of valides) {
@@ -119,6 +121,16 @@ const ACTIONS: Record<string, (d: any) => Promise<Response>> = {
     if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
     if (typeof d.envoi !== 'string' || !/^[0-9a-f-]{36}$/.test(d.envoi)) return reponse({ erreur: 'envoi' }, 400);
     verifier(await base.from('agenda').delete().eq('envoi', d.envoi));
+    return reponse({ ok: true });
+  },
+
+  // iPad : une vidéo reçue n'a pas pu être enregistrée. La raison va dans les journaux, sans rien de la recette.
+  async probleme(d) {
+    if (!(await autorise(d.acces))) return reponse({ erreur: 'acces' }, 403);
+    console.warn('video non enregistree', JSON.stringify({
+      erreur: String(d.erreur || '').slice(0, 200), taille: Number(d.taille) || 0,
+      videos: Number(d.videos) || 0, occupe: Number(d.occupe) || 0, version: Number(d.version) || 0,
+    }));
     return reponse({ ok: true });
   },
 

@@ -276,6 +276,10 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .ville button:first-child svg { margin-left: auto; }
 .ville .favori { flex: none; width: 60px; padding: 0; }
 .ville .favori svg { display: block; margin: 0 auto; }
+.ville .video-ligne { display: flex; flex: 1; min-width: 0; align-items: center; margin: 0; padding: 10px 14px; }
+.video-ligne span:first-child { flex: 1; min-width: 0; margin-right: 12px; }
+.video-ligne .doux { flex: none; }
+.ville .video-ligne + button { flex: none; margin: 0; padding: 0 16px; }
 .ville.actuelle { box-shadow: inset 0 0 0 2px var(--action, var(--email)); }
 
 /* Catégories repliables des réglages */
