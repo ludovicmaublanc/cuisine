@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 49; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
+  var VERSION = 50; // à augmenter à chaque mise à jour, pour que l'iPad la remarque
   var CLE = 'cuisine-v1';
   var MINUTE = 60000;
   var SVG = 'http://www.w3.org/2000/svg';
@@ -614,6 +614,7 @@
       }, [r[1], r[0] === 'courses' && aFaire > 0 && h('span', { classe: 'nombre' }, aFaire)]);
     }));
     placerRoulettes = null;
+    $('vue').classList.toggle('vue-edition', ecran.nom === 'edition');
     remplir($('vue'), VUES[ecran.nom]());
     if (placerRoulettes) { placerRoulettes(); }
     ajusterTitres();
@@ -1215,21 +1216,22 @@
         dire('Recette enregistrée');
       }
     }, [
-      h('h2', {}, r ? 'Modifier la recette' : 'Nouvelle recette'),
-      ecran.brouillon && h('p', {}, ecran.photos
-        ? 'Compare avec la photo avant d\'enregistrer. Vérifie surtout les quantités : une fraction comme ½ est souvent mal lue.'
-        : 'Vérifie la fiche avant de l\'enregistrer : le tri entre ingrédients et étapes est automatique.'),
-      ecran.photos && h('div', { classe: 'photos-relecture' }, ecran.photos.map(function (p) { return h('img', { src: p, alt: 'Photo de la recette' }); })),
-      h('div', { classe: 'champs' }, [
-        h('div', { classe: 'champ grand' }, [h('label', { 'for': 'e-titre' }, 'Nom'), titre]),
-        h('div', { classe: 'champ' }, [h('label', { 'for': 'e-portions' }, 'Portions'), portions])
+      h('div', { classe: 'edition-champs' }, [
+        h('h2', {}, r ? 'Modifier la recette' : 'Nouvelle recette'),
+        ecran.brouillon && h('p', {}, ecran.photos
+          ? 'Compare avec la photo avant d\'enregistrer. Vérifie surtout les quantités : une fraction comme ½ est souvent mal lue.'
+          : 'Vérifie la fiche avant de l\'enregistrer : le tri entre ingrédients et étapes est automatique.'),
+        ecran.photos && h('div', { classe: 'photos-relecture' }, ecran.photos.map(function (p) { return h('img', { src: p, alt: 'Photo de la recette' }); })),
+        h('div', { classe: 'champs' }, [
+          h('div', { classe: 'champ grand' }, [h('label', { 'for': 'e-titre' }, 'Nom'), titre]),
+          h('div', { classe: 'champ' }, [h('label', { 'for': 'e-portions' }, 'Portions'), portions])
+        ]),
+        h('div', { classe: 'champ-categories' }, [h('span', { id: 'e-categories' }, 'Catégories, une ou plusieurs'), puces]),
+        h('div', { classe: 'champs textes' }, [
+          h('div', { classe: 'champ' }, [h('label', { 'for': 'e-ingredients' }, 'Ingrédients, un par ligne'), ingredients]),
+          h('div', { classe: 'champ' }, [h('label', { 'for': 'e-etapes' }, 'Étapes, une par ligne'), etapes])
+        ])
       ]),
-      h('div', { classe: 'champ-categories' }, [h('span', { id: 'e-categories' }, 'Catégories, une ou plusieurs'), puces]),
-      h('div', { classe: 'champs' }, [
-        h('div', { classe: 'champ' }, [h('label', { 'for': 'e-ingredients' }, 'Ingrédients, un par ligne'), ingredients]),
-        h('div', { classe: 'champ' }, [h('label', { 'for': 'e-etapes' }, 'Étapes, une par ligne'), etapes])
-      ]),
-      h('p', { classe: 'aide' }, 'Les durées écrites dans les étapes, comme « 20 min », deviennent des minuteurs.'),
       h('div', { classe: 'boutons' }, [
         h('button', { type: 'submit', classe: 'plein' }, 'Enregistrer'),
         h('button', { type: 'button', classe: 'discret', clic: retour }, 'Abandonner'),

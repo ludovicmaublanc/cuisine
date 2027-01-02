@@ -254,7 +254,18 @@ main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .envoi-liste p, .envoi-liste .doux { margin: 0 0 14px; word-break: normal; }
 .envoi-liste .plein { margin: 0 0 14px; }
 .module { fill: #000; }
-.edition > p { max-width: 34em; margin-bottom: 14px; }
+.edition p { max-width: 34em; margin-bottom: 14px; }
+/* Modifier une recette : les deux grandes cases prennent la place libre et les boutons restent toujours en bas de l'écran.
+   Si tout ne tient pas (photos à relire), seuls les champs défilent. */
+#vue.vue-edition { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
+.edition { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.edition-champs { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; -webkit-overflow-scrolling: touch; margin: -8px; padding: 8px; }
+.edition-champs > * { flex: none; }
+.edition-champs > .textes { flex: 1 0 auto; margin-bottom: 0; }
+.textes .champ { display: flex; flex-direction: column; }
+.textes label { flex: none; }
+.textes textarea { flex: 1 0 auto; height: 150px; }
+.edition .boutons { flex: none; margin-top: 14px; }
 .pages { display: flex; flex-wrap: wrap; margin: 0 -8px; }
 .page { margin: 0 8px 14px; }
 .page canvas { display: block; max-width: 270px; max-height: 340px; border-radius: 8px; }
